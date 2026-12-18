@@ -1,0 +1,6 @@
+.release/
+.pkgmeta
+.DS_Store
+Thumbs.db
+*.bak
+*.swp
