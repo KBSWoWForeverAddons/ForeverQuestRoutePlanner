@@ -26,6 +26,7 @@ local STEP_ICONS = {
 	teleport       = "|TInterface\\Icons\\Spell_Arcane_TeleportMoonglade:0|t ",
 	buy            = "|TInterface\\Icons\\INV_Misc_Coin_01:0|t ",
 	ah             = "|TInterface\\Icons\\INV_Misc_Coin_02:0|t ",
+	bank           = "|TInterface\\Icons\\INV_Box_01:0|t ",
 	craft          = "|TInterface\\Icons\\Trade_Engineering:0|t ",
 	objective      = "|TInterface\\Icons\\INV_Sword_04:0|t ",
 	pickup         = "|TInterface\\GossipFrame\\AvailableQuestIcon:0|t ",
@@ -109,7 +110,7 @@ IsStepDone = function(i)
 		if FQRP.charDB and FQRP.charDB.knownFlightNodes and FQRP.charDB.knownFlightNodes[s.fpID] then
 			return true
 		end
-	elseif (s.kind == "ah" or s.kind == "craft") and type(s.items) == "table" and #s.items > 0 then
+	elseif (s.kind == "ah" or s.kind == "craft" or s.kind == "bank") and type(s.items) == "table" and #s.items > 0 then
 		for _, it in ipairs(s.items) do
 			if FQRP.BagCount(it.itemID) < (it.required or 1) then
 				return false
@@ -590,8 +591,9 @@ function Guide.Refresh()
 			if (s.kind == "fly" or s.kind == "boat" or s.kind == "zeppelin" or s.kind == "road" or s.kind == "hearth" or s.kind == "teleport") and s.secs and s.secs > 0 then
 				text = text .. string.format(" |cff99bbff(~%s)|r", FQRP.FormatTime(s.secs))
 			end
-			if s.zoneName then
-				text = text .. "\n|cff888888" .. s.zoneName .. (s.x and s.y and string.format(" (%.1f, %.1f)", s.x, s.y) or "") .. "|r"
+			local zLabel = (s.map == 1416 and s.x and s.y) and FQRP.MapName(s.map, s.x, s.y) or s.zoneName
+			if zLabel then
+				text = text .. "\n|cff888888" .. zLabel .. (s.x and s.y and string.format(" (%.1f, %.1f)", s.x, s.y) or "") .. "|r"
 			end
 			row.Text:SetText(done and ("|cff666666" .. text .. "|r") or text)
 

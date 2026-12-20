@@ -569,6 +569,49 @@ local function AnalyzeObjective(objIdx, rawObj, qo, QuestieDB, ZoneDB)
 	}
 end
 
+local function InferRequiredCount(qo, qObj, QuestieDB)
+	local texts = {}
+	if qObj and type(qObj.Text) == "string" and qObj.Text ~= "" then
+		texts[#texts + 1] = qObj.Text
+	end
+	if qo and type(qo.objectivesText) == "table" then
+		for _, line in ipairs(qo.objectivesText) do
+			if type(line) == "string" and line ~= "" then texts[#texts + 1] = line end
+		end
+	elseif qo and type(qo.objectivesText) == "string" and qo.objectivesText ~= "" then
+		texts[#texts + 1] = qo.objectivesText
+	end
+
+	local label = qObj and qObj.Text or ""
+	if label == "" and qObj and qObj.Type == "item" and qObj.Id then
+		label = FQRP.ItemName(qObj.Id)
+	elseif label == "" and qObj and qObj.Type == "monster" and qObj.Id and QuestieDB and QuestieDB.GetNPC then
+		local ok, npc = pcall(QuestieDB.GetNPC, QuestieDB, qObj.Id)
+		if ok and type(npc) == "table" and npc.name then label = npc.name end
+	end
+	if type(label) == "string" and label ~= "" then
+		local clean = label:gsub("%s+slain%s*$", ""):gsub("%s+collected%s*$", "")
+		local candidates = { clean:lower() }
+		if candidates[1]:sub(-1) == "y" then
+			candidates[2] = candidates[1]:sub(1, -2) .. "ies"
+		end
+		for _, cand in ipairs(candidates) do
+			local esc = cand:gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1")
+			for _, t in ipairs(texts) do
+				local lt = t:lower()
+				local n = lt:match(esc .. ".-%d+/(%d+)")
+					or lt:match("(%d+)%s*[xX]?%s*" .. esc)
+					or lt:match(esc .. "%s*[xX:%(]+%s*(%d+)")
+				if n then
+					local num = tonumber(n)
+					if num and num > 0 then return num end
+				end
+			end
+		end
+	end
+	return 1
+end
+
 local function DetectInstanceTag(questID, info, QuestieDB)
 	local isDungeon, isRaid = false, false
 	if C_QuestLog and C_QuestLog.GetQuestTagInfo then
@@ -736,7 +779,8 @@ function QA.ScanAvailableQuests(force, includeInstances)
 							if type(qo.ObjectiveData) == "table" and #qo.ObjectiveData > 0 then
 								local allVendor = true
 								for idx, qObj in ipairs(qo.ObjectiveData) do
-									local aObj = AnalyzeObjective(idx, { numRequired = 1, numFulfilled = 0, finished = false, text = qObj.Text or "" }, qo, QuestieDB, ZoneDB)
+									local reqCount = InferRequiredCount(qo, qObj, QuestieDB)
+									local aObj = AnalyzeObjective(idx, { numRequired = reqCount, numFulfilled = 0, finished = false, text = qObj.Text or "" }, qo, QuestieDB, ZoneDB)
 									if aObj then
 										if #aObj.spawns == 0 and #aObj.vendors == 0 then
 											aObj.spawns = { { map = turnIn.map, x = turnIn.x, y = turnIn.y, pos = turnIn.pos } }
@@ -849,7 +893,8 @@ function QA.GetChainFollowUps(questID, maxDepth, excludeInstances)
 		local workSecs = 15
 		if type(nq.ObjectiveData) == "table" then
 			for idx, qObj in ipairs(nq.ObjectiveData) do
-				local aObj = AnalyzeObjective(idx, { numRequired = 1, numFulfilled = 0, finished = false, text = qObj.Text or "" }, nq, QuestieDB, ZoneDB)
+				local reqCount = InferRequiredCount(nq, qObj, QuestieDB)
+				local aObj = AnalyzeObjective(idx, { numRequired = reqCount, numFulfilled = 0, finished = false, text = qObj.Text or "" }, nq, QuestieDB, ZoneDB)
 				if aObj then
 					objs[#objs + 1] = aObj
 					workSecs = workSecs + (aObj.workSecs or 15)
@@ -969,6 +1014,15 @@ local function IsNonTradeableItem(itemID)
 	return false
 end
 
+local function IsTradeGoodItem(itemID)
+	if not itemID then return false end
+	if C_Item and C_Item.GetItemInfoInstant then
+		local ok, _, _, _, _, _, classID = pcall(C_Item.GetItemInfoInstant, itemID)
+		if ok and classID == 7 then return true end -- Enum.ItemClass.Tradegoods
+	end
+	return false
+end
+
 -- Collects non-farmable, non-vendor, non-soulbound items required by the selected
 -- quests AND their follow-up chains (e.g., Frost Oil for Coolant Heads Prevail,
 -- Gyrochronatom for Gyro... What?). Items that drop from monsters/objects in any
@@ -977,9 +1031,10 @@ end
 function QA.CollectTownPrepItems(selectedQuests, activeZones, excludeInstances)
 	local craftItems = {}
 	local ahItems = {}
+	local bankItems = {}
 	local prepItemSet = {}
 	if not selectedQuests or #selectedQuests == 0 then
-		return craftItems, ahItems, prepItemSet
+		return craftItems, ahItems, prepItemSet, bankItems
 	end
 
 	local agg = {} -- [itemID] = { itemID, itemName, required, questSet, questOrder }
@@ -1011,8 +1066,9 @@ function QA.CollectTownPrepItems(selectedQuests, activeZones, excludeInstances)
 			end
 		end
 
-		-- Include if explicitly known as a crafted/trade-good item OR if it has no mob/object drop source at all.
-		if not knownCraftable and not canCraft and obj.hasMonsterOrObjectSource then
+		-- Include if explicitly known as a crafted/trade-good item, is a Trade Good (classID 7),
+		-- OR if it has no mob/object drop source at all.
+		if not knownCraftable and not canCraft and not IsTradeGoodItem(itemID) and obj.hasMonsterOrObjectSource then
 			return
 		end
 
@@ -1062,30 +1118,44 @@ function QA.CollectTownPrepItems(selectedQuests, activeZones, excludeInstances)
 	end
 
 	for itemID, entry in pairs(agg) do
-		local have = FQRP.BagCount(itemID)
-		if have < entry.required then
-			local canCraft, prof = QA.CanCraftItem(itemID, entry.itemName)
-			local rec = {
-				itemID = itemID,
-				itemName = entry.itemName,
-				required = entry.required,
-				have = have,
-				needed = entry.required - have,
-				profession = prof,
-				quests = entry.questOrder,
-			}
-			prepItemSet[itemID] = true
-			if canCraft then
-				craftItems[#craftItems + 1] = rec
+		local inBags = FQRP.BagCount(itemID)
+		local totalHave = FQRP.TotalItemCount and FQRP.TotalItemCount(itemID) or inBags
+		if inBags < entry.required then
+			if totalHave >= entry.required then
+				prepItemSet[itemID] = true
+				bankItems[#bankItems + 1] = {
+					itemID = itemID,
+					itemName = entry.itemName,
+					required = entry.required,
+					have = inBags,
+					needed = entry.required - inBags,
+					quests = entry.questOrder,
+				}
 			else
-				ahItems[#ahItems + 1] = rec
+				local canCraft, prof = QA.CanCraftItem(itemID, entry.itemName)
+				local rec = {
+					itemID = itemID,
+					itemName = entry.itemName,
+					required = entry.required,
+					have = totalHave,
+					needed = entry.required - totalHave,
+					profession = prof,
+					quests = entry.questOrder,
+				}
+				prepItemSet[itemID] = true
+				if canCraft then
+					craftItems[#craftItems + 1] = rec
+				else
+					ahItems[#ahItems + 1] = rec
+				end
 			end
 		end
 	end
 
 	table.sort(craftItems, function(a, b) return (a.itemName or "") < (b.itemName or "") end)
 	table.sort(ahItems, function(a, b) return (a.itemName or "") < (b.itemName or "") end)
-	return craftItems, ahItems, prepItemSet
+	table.sort(bankItems, function(a, b) return (a.itemName or "") < (b.itemName or "") end)
+	return craftItems, ahItems, prepItemSet, bankItems
 end
 
 -- Helper: checks if a quest is already completed or in the provided inLogSet.
@@ -1202,10 +1272,44 @@ function QA.ScanDungeonQuests(dungeon, silent)
 		return false
 	end
 
-	local function BuildAvailableDescriptor(qid, qo, isPreQuest, isDoneByPlayer, isOptionalLong)
+	local insideDungeonPrereq = {}
+
+	local function BuildAvailableDescriptor(qid, qo, isPreQuest, isDoneByPlayer, isOptionalLong, prereqIDs)
 		local fTag = GetQuestFactionTag(qo)
 		local isOtherFaction = (fTag ~= nil and fTag ~= FQRP.PlayerSide())
 		local starterPts, starterName = ResolveEntityList(qo.Starts and qo.Starts.NPC, qo.Starts and qo.Starts.GameObject, QuestieDB, ZoneDB, isOtherFaction)
+		local turnIn = LocateTurnIn(qid, qo, QuestieDB, ZoneDB, false)
+		if #starterPts == 0 and qo.Starts and type(qo.Starts.Item) == "table" and qo.Starts.Item[1] then
+			local itemId = qo.Starts.Item[1]
+			local iok, item = false, nil
+			if QuestieDB.GetItem then
+				iok, item = pcall(QuestieDB.GetItem, QuestieDB, itemId)
+			end
+			local iPts, iName = {}, nil
+			if iok and type(item) == "table" then
+				iPts, iName = ResolveEntityList(item.npcDrops, item.objectDrops, QuestieDB, ZoneDB, isOtherFaction)
+			end
+			if #iPts > 0 then
+				starterPts = iPts
+				starterName = string.format("%s (%s)", (item and item.name) or "Item", iName or "Drop")
+			else
+				-- Item drops inside the dungeon (no outdoor spawn).
+				if isPreQuest and not isDoneByPlayer and not inLogSet[qid] then
+					insideDungeonPrereq[qid] = true
+					return nil
+				end
+				local dropNpcName = nil
+				if iok and type(item) == "table" and type(item.npcDrops) == "table" and item.npcDrops[1] and QuestieDB.GetNPC then
+					local nok, dnpc = pcall(QuestieDB.GetNPC, QuestieDB, item.npcDrops[1])
+					if nok and type(dnpc) == "table" and dnpc.name then dropNpcName = dnpc.name end
+				end
+				local itemName = (iok and type(item) == "table" and item.name) or "Item"
+				starterName = string.format("Dungeon drop: %s%s", itemName, dropNpcName and (" (" .. dropNpcName .. ")") or "")
+				if turnIn then
+					starterPts = { { map = turnIn.map, x = turnIn.x, y = turnIn.y, pos = turnIn.pos, npcName = starterName } }
+				end
+			end
+		end
 		if #starterPts == 0 and isOtherFaction then
 			-- Still show opposite-faction dungeon quests even if starter has no outdoor spawn
 			local npcId = qo.Starts and qo.Starts.NPC and qo.Starts.NPC[1]
@@ -1217,7 +1321,6 @@ function QA.ScanDungeonQuests(dungeon, silent)
 		end
 		if #starterPts == 0 then return nil end
 		local starter = starterPts[1]
-		local turnIn = LocateTurnIn(qid, qo, QuestieDB, ZoneDB, false)
 		-- Pre-quests need a turnIn to route completion; dungeon pickups, optional long chains,
 		-- other-faction reference entries, and completed reference entries only need a starter.
 		local pickupOnly = (not isPreQuest) or isDoneByPlayer or isOptionalLong or isOtherFaction
@@ -1232,7 +1335,8 @@ function QA.ScanDungeonQuests(dungeon, silent)
 		if not pickupOnly and type(qo.ObjectiveData) == "table" and #qo.ObjectiveData > 0 then
 			local allVendor = true
 			for idx, qObj in ipairs(qo.ObjectiveData) do
-				local aObj = AnalyzeObjective(idx, { numRequired = 1, numFulfilled = 0, finished = false, text = qObj.Text or "" }, qo, QuestieDB, ZoneDB)
+				local reqCount = InferRequiredCount(qo, qObj, QuestieDB)
+				local aObj = AnalyzeObjective(idx, { numRequired = reqCount, numFulfilled = 0, finished = false, text = qObj.Text or "" }, qo, QuestieDB, ZoneDB)
 				if aObj then
 					if #aObj.spawns == 0 and #aObj.vendors == 0 then
 						aObj.spawns = { { map = turnIn.map, x = turnIn.x, y = turnIn.y, pos = turnIn.pos } }
@@ -1258,6 +1362,7 @@ function QA.ScanDungeonQuests(dungeon, silent)
 			isOtherFaction = isOtherFaction and true or false,
 			isDungeonPickup = pickupOnly and true or false,
 			isPreQuest = isPreQuest,
+			prereqQuestIDs = prereqIDs,
 			vendorReady = vendorReady,
 			isDungeon = isDungeon,
 			isRaid = isRaid,
@@ -1274,8 +1379,39 @@ function QA.ScanDungeonQuests(dungeon, silent)
 
 	local seenPre = {}
 	local seenPickups = {}
+	local playerSide = FQRP.PlayerSide()
+
+	-- Helper: picks the best prerequisite quest from a preQuestSingle list:
+	-- 1) An already-completed or in-log alternative (so we don't re-send you down another branch).
+	-- 2) The first Forever-eligible alternative matching the player's faction.
+	-- 3) Any Forever-eligible alternative (for opposite-faction preview).
+	local function PickSinglePrereq(list)
+		if type(list) ~= "table" or #list == 0 then return nil end
+		for _, sId in ipairs(list) do
+			if inLogSet[sId] then return sId end
+			if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and FQRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, sId) then
+				return sId
+			end
+		end
+		local fallback = nil
+		for _, sId in ipairs(list) do
+			if IsForeverEligibleQuest(sId, QuestieDB, QuestieCorrections, false, true) then
+				local ok, pq = pcall(QuestieDB.GetQuest, sId)
+				if ok and type(pq) == "table" and not pq.isHidden then
+					local fTag = GetQuestFactionTag(pq)
+					if fTag == nil or fTag == playerSide then
+						return sId
+					elseif not fallback then
+						fallback = sId
+					end
+				end
+			end
+		end
+		return fallback
+	end
+
 	local function QueuePreQuestChain(preId, depth)
-		if not preId or preId <= 0 or depth > 6 or seenPre[preId] then return end
+		if not preId or preId <= 0 or depth > 12 or seenPre[preId] then return end
 		seenPre[preId] = true
 
 		local preDone = C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and FQRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, preId) or false
@@ -1288,13 +1424,40 @@ function QA.ScanDungeonQuests(dungeon, silent)
 		local minLvl = pq.requiredLevel or 1
 		local belowLevel = (playerLevel < minLvl)
 
-		-- Walk earlier prerequisites first
+		-- If a prerequisite is itself an uncompleted quest inside THIS dungeon (e.g. Twilight Mementos
+		-- before Lingering Essence), don't emit it as a pre-dungeon task and mark it as an
+		-- inside-dungeon blocker so follow-ups aren't routed before entering the dungeon.
+		if not preDone and pq.zoneOrSort and targetAreaIds[pq.zoneOrSort] then
+			local isDungQ = DetectInstanceTag(preId, nil, QuestieDB)
+			if isDungQ then
+				insideDungeonPrereq[preId] = true
+				return
+			end
+		end
+
+		-- Walk earlier prerequisites first and record them so the route enforces turn-in order
+		-- (e.g. Witherbark Cages must be turned in before picking up The Altar of Zul).
+		local prereqIDs = {}
 		if type(pq.preQuestGroup) == "table" then
 			for _, gId in ipairs(pq.preQuestGroup) do
-				QueuePreQuestChain(math.abs(gId), depth + 1)
+				local aid = math.abs(gId)
+				QueuePreQuestChain(aid, depth + 1)
+				prereqIDs[#prereqIDs + 1] = aid
 			end
-		elseif type(pq.preQuestSingle) == "table" and pq.preQuestSingle[1] then
-			QueuePreQuestChain(pq.preQuestSingle[1], depth + 1)
+		end
+		if type(pq.preQuestSingle) == "table" then
+			local picked = PickSinglePrereq(pq.preQuestSingle)
+			if picked then
+				QueuePreQuestChain(picked, depth + 1)
+				prereqIDs[#prereqIDs + 1] = picked
+			end
+		end
+
+		for _, pid in ipairs(prereqIDs) do
+			if insideDungeonPrereq[pid] then
+				insideDungeonPrereq[preId] = true
+				return
+			end
 		end
 
 		local optLong = IsOptionalLongPreQuest(preId, pq)
@@ -1304,10 +1467,11 @@ function QA.ScanDungeonQuests(dungeon, silent)
 				lq.hasChain = false
 				lq.isPreQuest = true
 				lq.isOptionalLong = optLong
+				lq.prereqQuestIDs = (#prereqIDs > 0) and prereqIDs or nil
 				preQuests[#preQuests + 1] = lq
 			end
 		else
-			local desc = BuildAvailableDescriptor(preId, pq, true, preDone, optLong)
+			local desc = BuildAvailableDescriptor(preId, pq, true, preDone, optLong, (#prereqIDs > 0) and prereqIDs or nil)
 			if desc then
 				if belowLevel then
 					desc.title = string.format("[Lv %d+] %s", minLvl, desc.title)
@@ -1348,7 +1512,8 @@ function QA.ScanDungeonQuests(dungeon, silent)
 	for _, qid in ipairs(candidateIds) do
 		local completed = C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and FQRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, qid) or false
 		if completed then statDone = statDone + 1 end
-		if IsForeverEligibleQuest(qid, QuestieDB, QuestieCorrections, false, true) then
+		if IsForeverEligibleQuest(qid, QuestieDB, QuestieCorrections, false, true)
+			and not (dungeon.excludeQuestIds and dungeon.excludeQuestIds[qid]) then
 			statElig = statElig + 1
 			local ok, qo = pcall(QuestieDB.GetQuest, qid)
 			if ok and type(qo) == "table" and not qo.isHidden and MatchesWing(qo) then
@@ -1359,22 +1524,32 @@ function QA.ScanDungeonQuests(dungeon, silent)
 				if levelOk then
 					statLvl = statLvl + 1
 					-- Queue prerequisite quests leading up to this dungeon quest (completed ones show grayed out)
+					local dPrereqs = {}
 					if type(qo.preQuestGroup) == "table" then
 						for _, gId in ipairs(qo.preQuestGroup) do
-							QueuePreQuestChain(math.abs(gId), 1)
+							local aid = math.abs(gId)
+							QueuePreQuestChain(aid, 1)
+							dPrereqs[#dPrereqs + 1] = aid
 						end
-					elseif type(qo.preQuestSingle) == "table" then
-						for _, sId in ipairs(qo.preQuestSingle) do
-							if IsForeverEligibleQuest(sId, QuestieDB, QuestieCorrections, false, true) then
-								QueuePreQuestChain(sId, 1)
-								break
-							end
+					end
+					if type(qo.preQuestSingle) == "table" then
+						local picked = PickSinglePrereq(qo.preQuestSingle)
+						if picked then
+							QueuePreQuestChain(picked, 1)
+							dPrereqs[#dPrereqs + 1] = picked
 						end
 					end
 
 					-- Queue pickup step (if already in quest log, don't emit pickup; if already completed, show grayed out!)
-					if not inLogSet[qid] and not seenPickups[qid] then
-						local desc = BuildAvailableDescriptor(qid, qo, false, completed)
+					local blockedByDungeonDrop = false
+					for _, pid in ipairs(dPrereqs) do
+						if insideDungeonPrereq[pid] then
+							blockedByDungeonDrop = true
+							break
+						end
+					end
+					if not blockedByDungeonDrop and not inLogSet[qid] and not seenPickups[qid] then
+						local desc = BuildAvailableDescriptor(qid, qo, false, completed, false, (#dPrereqs > 0) and dPrereqs or nil)
 						if desc then
 							if tooLow then
 								desc.title = string.format("[Lv %d+] %s", minLvl, desc.title)
@@ -1413,4 +1588,38 @@ function QA.ScanDungeonQuests(dungeon, silent)
 		dungeonPickups = dungeonPickups,
 	}
 	return preQuests, dungeonPickups
+end
+
+function QA.DiagnoseDungeon(dungeon)
+	local QuestieDB, ZoneDB, _, QuestieCorrections = GetQuestie()
+	if not QuestieDB then
+		FQRP.Print("Diag: QuestieDB not found")
+		return
+	end
+	local qCount = 0
+	if QuestieDB.QuestPointers then
+		for _ in pairs(QuestieDB.QuestPointers) do qCount = qCount + 1 end
+	end
+	local zIndex = GetZoneOrSortIndex(QuestieDB)
+	local cand = (zIndex and dungeon and zIndex[dungeon.areaId]) or {}
+	FQRP.Print("Diag: %s (areaId=%s) | QuestPointers=%d | zIndex[areaId]=%d",
+		tostring(dungeon and dungeon.name), tostring(dungeon and dungeon.areaId), qCount, #cand)
+
+	local pt2548 = FQRP.Travel and FQRP.Travel.Point and FQRP.Travel.Point(2548, 50, 50)
+	FQRP.Print("Diag: Travel.Point(2548, 50, 50) = %s", pt2548 and "OK" or "NIL")
+
+	local testIds = (#cand > 0) and cand or { 94968, 94982 }
+	for i = 1, math.min(4, #testIds) do
+		local qid = testIds[i]
+		local ok, qo = pcall(QuestieDB.GetQuest, qid)
+		local elig = IsForeverEligibleQuest(qid, QuestieDB, QuestieCorrections, false, true)
+		local zos = ok and type(qo) == "table" and qo.zoneOrSort or "nil"
+		local npcId = ok and type(qo) == "table" and qo.Starts and qo.Starts.NPC and qo.Starts.NPC[1] or nil
+		local sPts, sName = nil, nil
+		if ok and type(qo) == "table" then
+			sPts, sName = ResolveEntityList(qo.Starts and qo.Starts.NPC, qo.Starts and qo.Starts.GameObject, QuestieDB, ZoneDB, true)
+		end
+		FQRP.Print("  Q %d: ok=%s zos=%s elig=%s npc=%s pts=%d (%s)",
+			qid, tostring(ok), tostring(zos), tostring(elig), tostring(npcId), sPts and #sPts or 0, tostring(sName))
+	end
 end

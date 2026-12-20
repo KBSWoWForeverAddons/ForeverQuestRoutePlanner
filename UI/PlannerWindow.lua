@@ -262,6 +262,8 @@ local function RenderRows()
 					kindColor = "|cff33ddff"
 				elseif s.kind == "ah" then
 					kindColor = "|cffff9933"
+				elseif s.kind == "bank" then
+					kindColor = "|cff66ddff"
 				elseif s.kind == "craft" then
 					kindColor = "|cff66ff99"
 				elseif s.kind == "turnin" or s.kind == "chainTurnin" then
@@ -278,7 +280,8 @@ local function RenderRows()
 
 				rf.title:SetText(string.format("%d. %s%s|r", data.index, kindColor, s.label or s.kind))
 				local coordStr = (s.x and s.y) and string.format(" (%.1f, %.1f)", s.x, s.y) or ""
-				rf.sub:SetText("|cff999999" .. (s.zoneName or FQRP.MapName(s.map)) .. coordStr .. "|r")
+				local zLabel = (s.map == 1416 and s.x and s.y) and FQRP.MapName(s.map, s.x, s.y) or (s.zoneName or FQRP.MapName(s.map))
+				rf.sub:SetText("|cff999999" .. zLabel .. coordStr .. "|r")
 				rf.badge:SetText("")
 				rf.rightText:SetText(string.format("%s  |cff888888[%s]|r", FQRP.FormatTime(s.secs), FQRP.FormatTime(data.cumSecs)))
 			end
@@ -831,6 +834,7 @@ local function CreatePlannerFrame()
 		RenderRows()
 	end)
 
+	f:Hide()
 	frame = f
 	return f
 end

@@ -383,13 +383,16 @@ function Planner.Recompute(force)
 	local availQuests = {}
 	if targetDungeon and dungeonObj and FQRP.QuestAnalyzer and FQRP.QuestAnalyzer.ScanDungeonQuests then
 		local preQ, dPickups = FQRP.QuestAnalyzer.ScanDungeonQuests(dungeonObj, true)
+		local seenAvail = {}
 		for _, q in ipairs(preQ) do
-			if q.isAvailable and not inLogSet[q.questID] then
+			if q.isAvailable and not inLogSet[q.questID] and not seenAvail[q.questID] then
+				seenAvail[q.questID] = true
 				availQuests[#availQuests + 1] = q
 			end
 		end
 		for _, q in ipairs(dPickups) do
-			if not inLogSet[q.questID] then
+			if not inLogSet[q.questID] and not seenAvail[q.questID] then
+				seenAvail[q.questID] = true
 				availQuests[#availQuests + 1] = q
 			end
 		end
@@ -474,9 +477,9 @@ function Planner.Recompute(force)
 		end
 	end
 
-	local craftItems, ahItems, prepItemSet = {}, {}, {}
+	local craftItems, ahItems, prepItemSet, bankItems = {}, {}, {}, {}
 	if includeTownPrep and #selectedQuestObjs > 0 and FQRP.QuestAnalyzer and FQRP.QuestAnalyzer.CollectTownPrepItems then
-		craftItems, ahItems, prepItemSet = FQRP.QuestAnalyzer.CollectTownPrepItems(selectedQuestObjs, activeZones, excludeInstances)
+		craftItems, ahItems, prepItemSet, bankItems = FQRP.QuestAnalyzer.CollectTownPrepItems(selectedQuestObjs, activeZones, excludeInstances)
 	end
 
 	local function AddQuestTasks(q)
@@ -504,6 +507,7 @@ function Planner.Recompute(force)
 				isCompletedByPlayer = q.isCompletedByPlayer,
 				isOptionalLong = q.isOptionalLong,
 				isOtherFaction = q.isOtherFaction,
+				prereqQuestIDs = q.prereqQuestIDs,
 				workSecs = (q.isCompletedByPlayer or q.isOptionalLong or q.isOtherFaction) and 0 or 10,
 				done = false,
 			}
@@ -597,8 +601,31 @@ function Planner.Recompute(force)
 		end
 	end
 
-	-- Prepend Town Prep steps (Craft / Auction House) so they happen BEFORE leaving town.
+	-- Prepend Town Prep steps (Bank / Craft / Auction House) so they happen BEFORE leaving town.
 	local prepTasks = {}
+	if bankItems and #bankItems > 0 then
+		local parts = {}
+		local tipLines = {}
+		for _, it in ipairs(bankItems) do
+			parts[#parts + 1] = string.format("%s x%d", it.itemName or "Item", it.needed or 1)
+			local qStr = (it.quests and #it.quests > 0) and (" - " .. table.concat(it.quests, ", ")) or ""
+			tipLines[#tipLines + 1] = string.format("%s x%d (in Bank)%s", it.itemName or "Item", it.needed or 1, qStr)
+		end
+		prepTasks[#prepTasks + 1] = {
+			kind = "bank",
+			title = "Withdraw from Bank",
+			items = bankItems,
+			summary = table.concat(parts, ", "),
+			tip = table.concat(tipLines, "\n"),
+			map = startPt and startPt.map or nil,
+			x = startPt and startPt.x or nil,
+			y = startPt and startPt.y or nil,
+			pos = startPt,
+			zoneName = startPt and FQRP.MapName(startPt.map, startPt.x, startPt.y) or "Bank",
+			workSecs = 15,
+			done = true,
+		}
+	end
 	if #craftItems > 0 then
 		local parts = {}
 		local tipLines = {}
@@ -705,6 +732,34 @@ function Planner.Recompute(force)
 		orderedTasks[#orderedTasks + 1] = pt
 		if pt.pos then curPt = pt.pos end
 	end
+	-- Track quests with a scheduled turn-in so follow-up pickups (e.g. The Altar of Zul)
+	-- stay locked until their prerequisite quest (e.g. Witherbark Cages) is turned in.
+	local pendingTurnin = {}
+	for _, t in ipairs(tasks) do
+		if t.kind == "turnin" and t.questID then
+			pendingTurnin[t.questID] = true
+		end
+	end
+
+	local function IsTaskUnlocked(t)
+		local needPickup = (pickupRemaining[t.questID] or 0) > 0
+		if t.kind == "pickup" then
+			if t.prereqQuestIDs then
+				for _, pid in ipairs(t.prereqQuestIDs) do
+					if pendingTurnin[pid] then
+						return false
+					end
+				end
+			end
+			return true
+		elseif t.kind == "buy" or t.kind == "objective" or t.kind == "book" then
+			return not needPickup
+		elseif t.kind == "turnin" then
+			return (not needPickup) and (prereqRemaining[t.questID] or 0) <= 0
+		end
+		return false
+	end
+
 	local chainCount = 0
 	local remaining = #tasks
 	local deferred = (FQRP.charDB and FQRP.charDB.deferredQuests) or {}
@@ -715,10 +770,7 @@ function Planner.Recompute(force)
 		local hasNonDeferred = false
 		for _, t in ipairs(tasks) do
 			if not t.done then
-				local needPickup = (pickupRemaining[t.questID] or 0) > 0
-				local unlocked = (t.kind == "pickup")
-					or ((t.kind == "buy" or t.kind == "objective" or t.kind == "book") and not needPickup)
-					or (t.kind == "turnin" and not needPickup and (prereqRemaining[t.questID] or 0) <= 0)
+				local unlocked = IsTaskUnlocked(t)
 				if unlocked and not (t.questID and deferred[t.questID]) then
 					hasNonDeferred = true
 					break
@@ -730,10 +782,7 @@ function Planner.Recompute(force)
 		if curPt and curPt.map then
 			for _, t in ipairs(tasks) do
 				if not t.done then
-					local needPickup = (pickupRemaining[t.questID] or 0) > 0
-					local unlocked = (t.kind == "pickup")
-						or ((t.kind == "buy" or t.kind == "objective" or t.kind == "book") and not needPickup)
-						or (t.kind == "turnin" and not needPickup and (prereqRemaining[t.questID] or 0) <= 0)
+					local unlocked = IsTaskUnlocked(t)
 					if unlocked and (not hasNonDeferred or not (t.questID and deferred[t.questID])) then
 						if t.pos and t.pos.map == curPt.map then
 							hasSameZoneTask = true
@@ -759,10 +808,7 @@ function Planner.Recompute(force)
 
 		for i, t in ipairs(tasks) do
 			if not t.done then
-				local needPickup = (pickupRemaining[t.questID] or 0) > 0
-				local unlocked = (t.kind == "pickup")
-					or ((t.kind == "buy" or t.kind == "objective" or t.kind == "book") and not needPickup)
-					or (t.kind == "turnin" and not needPickup and (prereqRemaining[t.questID] or 0) <= 0)
+				local unlocked = IsTaskUnlocked(t)
 				if unlocked and (not hasNonDeferred or not (t.questID and deferred[t.questID])) then
 					local cand, legTime, legTp
 					if t.candidates then
@@ -823,7 +869,9 @@ function Planner.Recompute(force)
 			pickupRemaining[chosen.questID] = 0
 		elseif chosen.kind == "buy" or chosen.kind == "objective" then
 			prereqRemaining[chosen.questID] = math.max(0, (prereqRemaining[chosen.questID] or 1) - 1)
-		elseif chosen.kind == "turnin" and includeChains and chosen.hasChain and curPt then
+		elseif chosen.kind == "turnin" then
+			pendingTurnin[chosen.questID] = nil
+			if includeChains and chosen.hasChain and curPt then
 			-- Find travel time to next unlocked selected task for chain-efficiency comparison
 			local nextSelTravel = math.huge
 			local hasRemainingInZone = false
@@ -862,6 +910,7 @@ function Planner.Recompute(force)
 				end
 				chainPt = endPt
 				curPt = endPt
+			end
 			end
 		end
 	end
@@ -1066,6 +1115,8 @@ function Planner.Recompute(force)
 			label = string.format("[Chain +%d] %s%s: %s", task.chainDepth or 1, task.title, fTag, task.objText or "Objective")
 		elseif task.kind == "chainTurnin" then
 			label = string.format("[Chain +%d] Turn in: %s%s", task.chainDepth or 1, task.title, fTag)
+		elseif task.kind == "bank" then
+			label = string.format("Grab from Bank: %s", task.summary or "Quest items")
 		elseif task.kind == "craft" then
 			label = string.format("Craft before leaving: %s", task.summary or "Quest items")
 		elseif task.kind == "ah" then

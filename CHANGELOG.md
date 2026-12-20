@@ -1,5 +1,19 @@
 # Changelog
 
+## [v1.2.0] - 2026-12-20
+
+### Added
+- **WoW: Forever custom dungeons**: Added all 9 new WoW: Forever dungeons to the Dungeons dropdown with their quests and prerequisite chains: **Hall of Thanes** (13–20), **Ruins of Lordaeron** (15–22), **Excavation Site: Wetlands** (26–33), **City of Dalaran** (28–35), **The Drowned City** (35–42), **Krol'dok Stronghold** (40–47), **Alcaz Prison** (48–55), **Blackmaw Hold** (55–60), and **Shaper's Terrace** (58–60).
+- **Bank-aware town prep**: Pre-trip prep now checks your bank in addition to your bags, emitting a **`Grab from Bank:`** step for quest items you already own in the bank (and subtracting banked items from Craft / AH Buy quantities).
+- **Dalaran subzone location label**: Steps located in Dalaran (`Alterac Mountains`) now display as **`Alterac Mountains - Dalaran`** with coordinates.
+- Added `/fqrp diag` diagnostic command for inspecting dungeon quest scanning.
+
+### Fixed
+- **Item-started & post-dungeon prerequisites**: Resolved item-started quest drops (`qo.Starts.Item`) and gated follow-ups that require uncompleted inside-dungeon quests or drops (e.g. *Krol'dok Moulding* before *Key Ingredients*, and *Twilight Mementos* before *Lingering Essence* / *Curios of Curiosity*).
+- **Duplicate dungeon quest entries**: Deduplicated `preQuests` and `dungeonPickups` so a quest cannot unlock its turn-in step before pickup.
+- **Exact required item & kill counts**: Unaccepted quests and follow-up chains now parse exact item/kill quantities from quest objective text (e.g. `4 Thick Leather` and `12 Iron Bars` for *Key Ingredients*) instead of defaulting to `1`, and Trade Goods (like leathers and cloths) are properly included in pre-trip AH/bank prep.
+- **First-click Planner open**: Fixed the minimap button and Route Guide's "Open Quest Selector" button requiring two left-clicks on first load.
+
 ## [v1.1.0] - 2026-12-18
 
 ### Added

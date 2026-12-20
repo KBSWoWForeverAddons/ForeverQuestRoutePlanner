@@ -47,8 +47,11 @@ function FQRP.PlayerSide()
 	return "Alliance"
 end
 
-function FQRP.MapName(mapID)
+function FQRP.MapName(mapID, x, y)
 	if not mapID then return "Unknown" end
+	if mapID == 1416 and type(x) == "number" and type(y) == "number" and x >= 8 and x <= 26 and y >= 55 and y <= 84 then
+		return "Alterac Mountains - Dalaran"
+	end
 	if C_Map and C_Map.GetMapInfo then
 		local info = FQRP.SafeCall(C_Map.GetMapInfo, mapID)
 		if type(info) == "table" and info.name then
@@ -80,6 +83,16 @@ function FQRP.BagCount(itemID)
 		return FQRP.SafeCall(C_Item.GetItemCount, itemID, false) or 0
 	elseif GetItemCount then
 		return FQRP.SafeCall(GetItemCount, itemID, false) or 0
+	end
+	return 0
+end
+
+function FQRP.TotalItemCount(itemID)
+	if not itemID then return 0 end
+	if C_Item and C_Item.GetItemCount then
+		return FQRP.SafeCall(C_Item.GetItemCount, itemID, true) or 0
+	elseif GetItemCount then
+		return FQRP.SafeCall(GetItemCount, itemID, true) or 0
 	end
 	return 0
 end
@@ -325,6 +338,12 @@ SlashCmdList["FOREVERQUESTROUTE"] = function(msg)
 		end
 	elseif cmd == "select" or cmd == "quests" then
 		if FQRP.PlannerWindow then FQRP.PlannerWindow.Toggle() end
+	elseif cmd == "diag" then
+		local td = FQRP.charDB and FQRP.charDB.targetDungeon or "16842"
+		local dObj = FQRP.Data and FQRP.Data.GetDungeonByAreaId and FQRP.Data.GetDungeonByAreaId(td)
+		if FQRP.QuestAnalyzer and FQRP.QuestAnalyzer.DiagnoseDungeon then
+			FQRP.QuestAnalyzer.DiagnoseDungeon(dObj)
+		end
 	else
 		local hasRoute = FQRP.charDB and FQRP.charDB.routeStarted and FQRP.charDB.route and #FQRP.charDB.route > 0
 		if hasRoute and FQRP.RouteGuide then

@@ -106,6 +106,16 @@ FQRP.Data.CraftableItemProfessions = {
 	["bolt of woolen cloth"]      = "Tailoring",
 	["bolt of silk cloth"]        = "Tailoring",
 	["bolt of mageweave"]         = "Tailoring",
+	["linen cloth"]               = "Tailoring",
+	["wool cloth"]                = "Tailoring",
+	["silk cloth"]                = "Tailoring",
+	["mageweave cloth"]           = "Tailoring",
+	["runecloth"]                 = "Tailoring",
+	["light leather"]             = "Skinning",
+	["medium leather"]            = "Skinning",
+	["heavy leather"]             = "Skinning",
+	["thick leather"]             = "Skinning",
+	["rugged leather"]            = "Skinning",
 	["cured medium hide"]         = "Leatherworking",
 	["cured heavy hide"]          = "Leatherworking",
 	["heavy armor kit"]           = "Leatherworking",
@@ -190,23 +200,42 @@ end
 -- keyword lists so each wing shows its own quests plus shared/overlapping ones.
 FQRP.Data.Dungeons = {
 	{ key = "2437",   areaId = 2437, name = "Ragefire Chasm",        minLevel = 13, maxLevel = 18, side = "H"  },
+	{
+		key = "16919", areaId = 16919, name = "Hall of Thanes", minLevel = 13, maxLevel = 20, side = "AH",
+		questIds = { 98423 },
+	},
+	{
+		key = "16611", areaId = 16611, areaIds = { 16611, 153 }, name = "Ruins of Lordaeron", minLevel = 15, maxLevel = 22, side = "AH",
+	},
 	{ key = "718",    areaId = 718,  name = "Wailing Caverns",       minLevel = 17, maxLevel = 24, side = "AH" },
 	{ key = "1581",   areaId = 1581, name = "The Deadmines",         minLevel = 17, maxLevel = 26, side = "AH" },
 	{ key = "209",    areaId = 209,  name = "Shadowfang Keep",       minLevel = 22, maxLevel = 30, side = "AH" },
 	{ key = "719",    areaId = 719,  name = "Blackfathom Deeps",     minLevel = 24, maxLevel = 32, side = "AH" },
 	{ key = "717",    areaId = 717,  name = "The Stockade",          minLevel = 24, maxLevel = 32, side = "A"  },
+	{ key = "16732",  areaId = 16732, name = "Excavation Site: Wetlands", minLevel = 26, maxLevel = 33, side = "AH" },
+	{
+		key = "16544", areaId = 16544, name = "City of Dalaran", minLevel = 28, maxLevel = 35, side = "AH",
+		excludeQuestIds = { [96602] = true, [96603] = true, [96609] = true, [96812] = true },
+	},
 	{ key = "721",    areaId = 721,  areaIds = { 721, 133 }, name = "Gnomeregan", minLevel = 29, maxLevel = 38, side = "AH" },
 	{
 		key = "491", areaId = 491, areaIds = { 491, 1717 }, name = "Razorfen Kraul", minLevel = 29, maxLevel = 38, side = "AH",
 		questIds = { 1101, 1102, 1109, 1142, 1144, 1221, 6522 },
 	},
 	{ key = "796",    areaId = 796,  name = "Scarlet Monastery",     minLevel = 32, maxLevel = 44, side = "AH" },
+	{
+		key = "16550", areaId = 16550, name = "The Drowned City", minLevel = 35, maxLevel = 42, side = "AH",
+		questIds = { 95798, 95799, 96078 },
+	},
 	{ key = "722",    areaId = 722,  name = "Razorfen Downs",        minLevel = 37, maxLevel = 46, side = "AH" },
+	{ key = "16842",  areaId = 16842, name = "Krol'dok Stronghold",  minLevel = 40, maxLevel = 47, side = "AH" },
 	{ key = "1337",   areaId = 1337, areaIds = { 1337, 1517 }, name = "Uldaman", minLevel = 41, maxLevel = 51, side = "AH" },
 	{ key = "1176",   areaId = 1176, name = "Zul'Farrak",            minLevel = 44, maxLevel = 54, side = "AH" },
 	{ key = "2100",   areaId = 2100, name = "Maraudon",              minLevel = 46, maxLevel = 55, side = "AH" },
+	{ key = "16620",  areaId = 16620, name = "Alcaz Prison",         minLevel = 48, maxLevel = 55, side = "AH" },
 	{ key = "1417",   areaId = 1417, areaIds = { 1417, 1477 }, name = "Sunken Temple", minLevel = 50, maxLevel = 56, side = "AH" },
 	{ key = "1584",   areaId = 1584, name = "Blackrock Depths",      minLevel = 52, maxLevel = 60, side = "AH" },
+	{ key = "16554",  areaId = 16554, name = "Blackmaw Hold",        minLevel = 55, maxLevel = 60, side = "AH" },
 	{ key = "1583",   areaId = 1583, name = "Lower Blackrock Spire", minLevel = 55, maxLevel = 60, side = "AH" },
 	{
 		key = "2557_E", areaId = 2557, name = "Dire Maul: East", minLevel = 55, maxLevel = 60, side = "AH",
@@ -233,6 +262,7 @@ FQRP.Data.Dungeons = {
 		wingKeywords = { "baron", "rivendare", "ramstein", "nerub", "maleki", "magistrate", "auroth", "flesh does not lie", "dead man's plea", "restless souls", "active agent", "above and beyond" },
 		excludeKeywords = { "houses of the holy", "canon", "timmy", "balnazzar", "dathrohan", "scarlet", "love and family", "archivist", "medallion of faith", "siabi", "fras", "scholomance" },
 	},
+	{ key = "16667",  areaId = 16667, name = "Shaper's Terrace",     minLevel = 58, maxLevel = 60, side = "AH" },
 	{ key = "2057",   areaId = 2057, name = "Scholomance",           minLevel = 58, maxLevel = 60, side = "AH" },
 }
 
