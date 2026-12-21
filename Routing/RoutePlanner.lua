@@ -1,9 +1,9 @@
--- Forever Quest Route Planner: Time-optimal, precedence-constrained route planner
+-- Quest Route Planner: Time-optimal, precedence-constrained route planner
 -- with vendor selection, dynamic progress updates, and chain-efficiency lookahead.
-local _, FQRP = ...
+local _, QRP = ...
 
 local Planner = {}
-FQRP.RoutePlanner = Planner
+QRP.RoutePlanner = Planner
 
 local lastPlan = nil
 local planDirty = true
@@ -13,83 +13,83 @@ function Planner.InvalidateCache()
 end
 
 function Planner.IsSelected(questID)
-	if not (FQRP.charDB and FQRP.charDB.selectedQuests and questID) then return false end
-	return FQRP.charDB.selectedQuests[questID] == true
+	if not (QRP.charDB and QRP.charDB.selectedQuests and questID) then return false end
+	return QRP.charDB.selectedQuests[questID] == true
 end
 
 function Planner.SetSelected(questID, enabled)
-	if not (FQRP.charDB and type(questID) == "number") then return end
-	FQRP.charDB.selectedQuests = FQRP.charDB.selectedQuests or {}
-	FQRP.charDB.deselectedQuests = FQRP.charDB.deselectedQuests or {}
+	if not (QRP.charDB and type(questID) == "number") then return end
+	QRP.charDB.selectedQuests = QRP.charDB.selectedQuests or {}
+	QRP.charDB.deselectedQuests = QRP.charDB.deselectedQuests or {}
 	if enabled then
-		FQRP.charDB.selectedQuests[questID] = true
-		FQRP.charDB.deselectedQuests[questID] = nil
+		QRP.charDB.selectedQuests[questID] = true
+		QRP.charDB.deselectedQuests[questID] = nil
 	else
-		FQRP.charDB.selectedQuests[questID] = nil
-		FQRP.charDB.deselectedQuests[questID] = true
-		if FQRP.charDB.expectedChainQuests then
-			FQRP.charDB.expectedChainQuests[questID] = nil
+		QRP.charDB.selectedQuests[questID] = nil
+		QRP.charDB.deselectedQuests[questID] = true
+		if QRP.charDB.expectedChainQuests then
+			QRP.charDB.expectedChainQuests[questID] = nil
 		end
-		if FQRP.charDB.deferredQuests then
-			FQRP.charDB.deferredQuests[questID] = nil
+		if QRP.charDB.deferredQuests then
+			QRP.charDB.deferredQuests[questID] = nil
 		end
-		if FQRP.charDB.manualQuests then
-			FQRP.charDB.manualQuests[questID] = nil
+		if QRP.charDB.manualQuests then
+			QRP.charDB.manualQuests[questID] = nil
 		end
 	end
 	planDirty = true
 end
 
 function Planner.AddManualQuest(questID)
-	if not (FQRP.charDB and type(questID) == "number") then
+	if not (QRP.charDB and type(questID) == "number") then
 		return false, "Invalid quest ID."
 	end
-	if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and FQRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, questID) then
+	if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and QRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, questID) then
 		return false, "You have already completed this quest."
 	end
-	if C_QuestLog and C_QuestLog.IsOnQuest and FQRP.SafeCall(C_QuestLog.IsOnQuest, questID) then
+	if C_QuestLog and C_QuestLog.IsOnQuest and QRP.SafeCall(C_QuestLog.IsOnQuest, questID) then
 		Planner.SetSelected(questID, true)
 		return true
 	end
-	local desc = FQRP.QuestAnalyzer and FQRP.QuestAnalyzer.BuildQuestByID and FQRP.QuestAnalyzer.BuildQuestByID(questID)
+	local desc = QRP.QuestAnalyzer and QRP.QuestAnalyzer.BuildQuestByID and QRP.QuestAnalyzer.BuildQuestByID(questID)
 	if not desc then
 		return false, "No location data found for this quest."
 	end
-	FQRP.charDB.manualQuests = FQRP.charDB.manualQuests or {}
-	FQRP.charDB.selectedQuests = FQRP.charDB.selectedQuests or {}
-	FQRP.charDB.deselectedQuests = FQRP.charDB.deselectedQuests or {}
-	FQRP.charDB.manualQuests[questID] = true
-	FQRP.charDB.selectedQuests[questID] = true
-	FQRP.charDB.deselectedQuests[questID] = nil
+	QRP.charDB.manualQuests = QRP.charDB.manualQuests or {}
+	QRP.charDB.selectedQuests = QRP.charDB.selectedQuests or {}
+	QRP.charDB.deselectedQuests = QRP.charDB.deselectedQuests or {}
+	QRP.charDB.manualQuests[questID] = true
+	QRP.charDB.selectedQuests[questID] = true
+	QRP.charDB.deselectedQuests[questID] = nil
 	planDirty = true
 	return true, desc.title
 end
 
 function Planner.SelectAll(quests)
-	if not FQRP.charDB then return end
-	FQRP.charDB.selectedQuests = FQRP.charDB.selectedQuests or {}
-	if FQRP.charDB.deselectedQuests then wipe(FQRP.charDB.deselectedQuests) end
-	local excl = FQRP.db and FQRP.db.excludeInstances
-	for _, q in ipairs(quests or FQRP.QuestAnalyzer.ScanQuestLog()) do
+	if not QRP.charDB then return end
+	QRP.charDB.selectedQuests = QRP.charDB.selectedQuests or {}
+	if QRP.charDB.deselectedQuests then wipe(QRP.charDB.deselectedQuests) end
+	local excl = QRP.db and QRP.db.excludeInstances
+	for _, q in ipairs(quests or QRP.QuestAnalyzer.ScanQuestLog()) do
 		if not (excl and (q.isDungeon or q.isRaid)) then
-			FQRP.charDB.selectedQuests[q.questID] = true
+			QRP.charDB.selectedQuests[q.questID] = true
 		end
 	end
 	planDirty = true
 end
 
 function Planner.SelectNone()
-	if not FQRP.charDB then return end
-	wipe(FQRP.charDB.selectedQuests)
-	if FQRP.charDB.deselectedQuests then wipe(FQRP.charDB.deselectedQuests) end
-	if FQRP.charDB.deferredQuests then wipe(FQRP.charDB.deferredQuests) end
-	if FQRP.charDB.skippedOptionals then wipe(FQRP.charDB.skippedOptionals) end
-	if FQRP.charDB.manualQuests then wipe(FQRP.charDB.manualQuests) end
-	FQRP.charDB.targetZone = nil
-	FQRP.charDB.targetDungeon = nil
-	FQRP.charDB.routeStarted = false
-	if FQRP.RouteGuide and FQRP.RouteGuide.Hide then
-		FQRP.RouteGuide.Hide()
+	if not QRP.charDB then return end
+	wipe(QRP.charDB.selectedQuests)
+	if QRP.charDB.deselectedQuests then wipe(QRP.charDB.deselectedQuests) end
+	if QRP.charDB.deferredQuests then wipe(QRP.charDB.deferredQuests) end
+	if QRP.charDB.skippedOptionals then wipe(QRP.charDB.skippedOptionals) end
+	if QRP.charDB.manualQuests then wipe(QRP.charDB.manualQuests) end
+	QRP.charDB.targetZone = nil
+	QRP.charDB.targetDungeon = nil
+	QRP.charDB.routeStarted = false
+	if QRP.RouteGuide and QRP.RouteGuide.Hide then
+		QRP.RouteGuide.Hide()
 	end
 	planDirty = true
 end
@@ -101,7 +101,7 @@ end
 -- (like Pearl Diving or Myzrael) while keeping direct lead-ins on the way in.
 local function QuestMatchesZone(q, targetMapID, excludeInstances, targetZoneNameLower, includeOptionalChains)
 	if not (q and targetMapID) then return false end
-	if not includeOptionalChains and FQRP.Data and FQRP.Data.OptionalQuestIds and FQRP.Data.OptionalQuestIds[q.questID] then
+	if not includeOptionalChains and QRP.Data and QRP.Data.OptionalQuestIds and QRP.Data.OptionalQuestIds[q.questID] then
 		return false
 	end
 	if q.turnIn and q.turnIn.map == targetMapID then return true end
@@ -142,8 +142,8 @@ local function QuestMatchesZone(q, targetMapID, excludeInstances, targetZoneName
 	end
 
 	-- Match out-of-zone breadcrumb quests whose chain enters targetMapID.
-	if q.hasChain and FQRP.QuestAnalyzer and FQRP.QuestAnalyzer.ChainLeadsToZone then
-		if FQRP.QuestAnalyzer.ChainLeadsToZone(q.questID, targetMapID, 6, excludeInstances, includeOptionalChains) then
+	if q.hasChain and QRP.QuestAnalyzer and QRP.QuestAnalyzer.ChainLeadsToZone then
+		if QRP.QuestAnalyzer.ChainLeadsToZone(q.questID, targetMapID, 6, excludeInstances, includeOptionalChains) then
 			return true
 		end
 	end
@@ -154,34 +154,34 @@ end
 -- direct out-of-zone breadcrumbs/pickups like Badlands Reagent Run and Ironband Wants You!)
 -- and immediately recomputes the route.
 function Planner.PlanForZone(mapID)
-	if not (FQRP.charDB and type(mapID) == "number") then return 0 end
+	if not (QRP.charDB and type(mapID) == "number") then return 0 end
 	local excl = true -- Always exclude dungeon/raid quests and chains in zone plans
-	local includeOpt = (FQRP.db ~= nil and FQRP.db.includeOptionalChains == true)
-	local targetZoneName = FQRP.MapName(mapID)
+	local includeOpt = (QRP.db ~= nil and QRP.db.includeOptionalChains == true)
+	local targetZoneName = QRP.MapName(mapID)
 	local targetZoneNameLower = (type(targetZoneName) == "string" and targetZoneName ~= "") and targetZoneName:lower() or nil
 
-	wipe(FQRP.charDB.selectedQuests)
-	if FQRP.charDB.deselectedQuests then wipe(FQRP.charDB.deselectedQuests) end
-	if FQRP.charDB.deferredQuests then wipe(FQRP.charDB.deferredQuests) end
-	if FQRP.charDB.skippedOptionals then wipe(FQRP.charDB.skippedOptionals) end
-	if FQRP.charDB.manualQuests then wipe(FQRP.charDB.manualQuests) end
-	if FQRP.charDB.manualSteps then wipe(FQRP.charDB.manualSteps) end
-	FQRP.charDB.targetZone = mapID
-	FQRP.charDB.targetDungeon = nil
+	wipe(QRP.charDB.selectedQuests)
+	if QRP.charDB.deselectedQuests then wipe(QRP.charDB.deselectedQuests) end
+	if QRP.charDB.deferredQuests then wipe(QRP.charDB.deferredQuests) end
+	if QRP.charDB.skippedOptionals then wipe(QRP.charDB.skippedOptionals) end
+	if QRP.charDB.manualQuests then wipe(QRP.charDB.manualQuests) end
+	if QRP.charDB.manualSteps then wipe(QRP.charDB.manualSteps) end
+	QRP.charDB.targetZone = mapID
+	QRP.charDB.targetDungeon = nil
 
 	local count = 0
-	local logQuests = FQRP.QuestAnalyzer.ScanQuestLog(true)
+	local logQuests = QRP.QuestAnalyzer.ScanQuestLog(true)
 	for _, q in ipairs(logQuests) do
 		if not (q.isDungeon or q.isRaid) and QuestMatchesZone(q, mapID, excl, targetZoneNameLower, includeOpt) then
-			FQRP.charDB.selectedQuests[q.questID] = true
+			QRP.charDB.selectedQuests[q.questID] = true
 			count = count + 1
 		end
 	end
 
-	local availQuests = FQRP.QuestAnalyzer.ScanAvailableQuests and FQRP.QuestAnalyzer.ScanAvailableQuests(true, false) or {}
+	local availQuests = QRP.QuestAnalyzer.ScanAvailableQuests and QRP.QuestAnalyzer.ScanAvailableQuests(true, false) or {}
 	for _, q in ipairs(availQuests) do
 		if not (q.isDungeon or q.isRaid) and QuestMatchesZone(q, mapID, excl, targetZoneNameLower, includeOpt) then
-			FQRP.charDB.selectedQuests[q.questID] = true
+			QRP.charDB.selectedQuests[q.questID] = true
 			count = count + 1
 		end
 	end
@@ -198,8 +198,8 @@ local function QuestMatchesDungeon(q, areaId, nameLower)
 	if (q.isDungeon or q.isRaid) and nameLower and q.header and q.header:lower():find(nameLower, 1, true) then
 		return true
 	end
-	if q.hasChain and FQRP.QuestAnalyzer and FQRP.QuestAnalyzer.ChainLeadsToDungeon then
-		if FQRP.QuestAnalyzer.ChainLeadsToDungeon(q.questID, areaId, nameLower, 6) then
+	if q.hasChain and QRP.QuestAnalyzer and QRP.QuestAnalyzer.ChainLeadsToDungeon then
+		if QRP.QuestAnalyzer.ChainLeadsToDungeon(q.questID, areaId, nameLower, 6) then
 			return true
 		end
 	end
@@ -207,26 +207,26 @@ local function QuestMatchesDungeon(q, areaId, nameLower)
 end
 
 function Planner.PlanForDungeon(dungeon)
-	if not (FQRP.charDB and type(dungeon) == "table" and dungeon.areaId) then return 0 end
+	if not (QRP.charDB and type(dungeon) == "table" and dungeon.areaId) then return 0 end
 
-	wipe(FQRP.charDB.selectedQuests)
-	if FQRP.charDB.deselectedQuests then wipe(FQRP.charDB.deselectedQuests) end
-	if FQRP.charDB.deferredQuests then wipe(FQRP.charDB.deferredQuests) end
-	if FQRP.charDB.skippedOptionals then wipe(FQRP.charDB.skippedOptionals) end
-	if FQRP.charDB.manualQuests then wipe(FQRP.charDB.manualQuests) end
-	if FQRP.charDB.manualSteps then wipe(FQRP.charDB.manualSteps) end
-	FQRP.charDB.targetZone = nil
-	FQRP.charDB.targetDungeon = dungeon.key or dungeon.areaId
+	wipe(QRP.charDB.selectedQuests)
+	if QRP.charDB.deselectedQuests then wipe(QRP.charDB.deselectedQuests) end
+	if QRP.charDB.deferredQuests then wipe(QRP.charDB.deferredQuests) end
+	if QRP.charDB.skippedOptionals then wipe(QRP.charDB.skippedOptionals) end
+	if QRP.charDB.manualQuests then wipe(QRP.charDB.manualQuests) end
+	if QRP.charDB.manualSteps then wipe(QRP.charDB.manualSteps) end
+	QRP.charDB.targetZone = nil
+	QRP.charDB.targetDungeon = dungeon.key or dungeon.areaId
 
 	local count = 0
-	if FQRP.QuestAnalyzer and FQRP.QuestAnalyzer.ScanDungeonQuests then
-		local preQuests, dungeonPickups = FQRP.QuestAnalyzer.ScanDungeonQuests(dungeon, false)
+	if QRP.QuestAnalyzer and QRP.QuestAnalyzer.ScanDungeonQuests then
+		local preQuests, dungeonPickups = QRP.QuestAnalyzer.ScanDungeonQuests(dungeon, false)
 		for _, q in ipairs(preQuests) do
-			FQRP.charDB.selectedQuests[q.questID] = true
+			QRP.charDB.selectedQuests[q.questID] = true
 			count = count + 1
 		end
 		for _, q in ipairs(dungeonPickups) do
-			FQRP.charDB.selectedQuests[q.questID] = true
+			QRP.charDB.selectedQuests[q.questID] = true
 			count = count + 1
 		end
 	end
@@ -237,12 +237,12 @@ function Planner.PlanForDungeon(dungeon)
 end
 
 function Planner.SelectReady(quests)
-	if not FQRP.charDB then return end
-	FQRP.charDB.selectedQuests = FQRP.charDB.selectedQuests or {}
-	local excl = FQRP.db and FQRP.db.excludeInstances
-	for _, q in ipairs(quests or FQRP.QuestAnalyzer.ScanQuestLog()) do
+	if not QRP.charDB then return end
+	QRP.charDB.selectedQuests = QRP.charDB.selectedQuests or {}
+	local excl = QRP.db and QRP.db.excludeInstances
+	for _, q in ipairs(quests or QRP.QuestAnalyzer.ScanQuestLog()) do
 		if not (excl and (q.isDungeon or q.isRaid)) and (q.isComplete or q.vendorReady) then
-			FQRP.charDB.selectedQuests[q.questID] = true
+			QRP.charDB.selectedQuests[q.questID] = true
 		end
 	end
 	planDirty = true
@@ -251,12 +251,12 @@ end
 -- Computes minimum travel time from fromPt to toPt, optionally using an off-cooldown teleport.
 local function BestLegTime(fromPt, toPt, teleports, usedTeleports)
 	if not (fromPt and toPt) then return 600, nil end
-	local best = FQRP.Travel.Time(fromPt, toPt)
+	local best = QRP.Travel.Time(fromPt, toPt)
 	local bestTp = nil
 	if teleports then
 		for _, tp in ipairs(teleports) do
 			if (tp.ready or 0) <= 0 and not (usedTeleports and tp.key and usedTeleports[tp.key]) and tp.dest and fromPt.map ~= tp.dest.map then
-				local via = (tp.cast or 15) + FQRP.Travel.Time(tp.dest, toPt)
+				local via = (tp.cast or 15) + QRP.Travel.Time(tp.dest, toPt)
 				if via + 20 < best then
 					best = via
 					bestTp = tp
@@ -282,7 +282,7 @@ local function PickBestCandidate(fromPt, candidates, anchorPt, teleports, anchor
 	local bestTp = nil
 	for _, c in ipairs(candidates) do
 		local t1, tp1 = BestLegTime(fromPt, c.pos, teleports, usedTeleports)
-		local t2 = anchorPt and FQRP.Travel.Time(c.pos, anchorPt) or 0
+		local t2 = anchorPt and QRP.Travel.Time(c.pos, anchorPt) or 0
 		local score = t1 + t2 * w
 		if score < bestScore then
 			bestScore = score
@@ -297,7 +297,7 @@ end
 -- Estimates total travel + work time for a single quest from a starting point (for UI display).
 function Planner.EstimateQuestTime(q, fromPt)
 	if not q then return nil end
-	fromPt = fromPt or FQRP.Travel.PlayerPoint()
+	fromPt = fromPt or QRP.Travel.PlayerPoint()
 	if not fromPt then return q.workSecs or 15 end
 
 	local cur = fromPt
@@ -318,13 +318,13 @@ function Planner.EstimateQuestTime(q, fromPt)
 	end
 
 	if turnInPos then
-		total = total + FQRP.Travel.Time(cur, turnInPos) + 15
+		total = total + QRP.Travel.Time(cur, turnInPos) + 15
 	end
 	return math.floor(total + 0.5)
 end
 
 -- Evaluates whether a chain follow-up is time-efficient right now from curPt.
-local function EvaluateChainFollowUp(curPt, cq, nextSelectedTravel, teleports, usedTeleports, hasRemainingInZone, prepItemSet)
+local function EvaluateChainFollowUp(curPt, cq, nextSelectedTravel, teleports, usedTeleports, hasRemainingInZone, prepItemSet, activeZones)
 	if not (curPt and cq and cq.turnIn and cq.turnIn.pos) then return false end
 
 	local simPt = curPt
@@ -335,9 +335,33 @@ local function EvaluateChainFollowUp(curPt, cq, nextSelectedTravel, teleports, u
 		for k, v in pairs(usedTeleports) do simUsed[k] = v end
 	end
 
+	local hitsActiveZone = false
+	if activeZones then
+		if cq.turnIn.map and activeZones[cq.turnIn.map] then
+			hitsActiveZone = true
+		end
+		if not hitsActiveZone and cq.objectives then
+			for _, obj in ipairs(cq.objectives) do
+				local cands = (obj.kind == "vendor") and obj.vendors or obj.spawns
+				if cands then
+					for _, c in ipairs(cands) do
+						if c.map and activeZones[c.map] then
+							hitsActiveZone = true
+							break
+						end
+					end
+				end
+				if hitsActiveZone then break end
+			end
+		end
+	end
+
 	-- 1. Pickup if not same NPC (or if deferring out-of-zone turn-in to tasks)
 	local sameZone = (cq.turnIn.map == curPt.map)
-	local deferToTasks = (not sameZone) and hasRemainingInZone and cq.starter and cq.starter.map == curPt.map
+	local deferToTasks = (not sameZone) and (
+		(hasRemainingInZone and cq.starter and cq.starter.map == curPt.map)
+		or hitsActiveZone
+	)
 	if (not cq.sameStarterNPC or deferToTasks) and cq.starter and cq.starter.pos then
 		local tPick, tpPick = BestLegTime(simPt, cq.starter.pos, teleports, simUsed)
 		if tpPick and (tpPick.cd or 0) > 0 and tpPick.key then simUsed[tpPick.key] = true end
@@ -352,7 +376,7 @@ local function EvaluateChainFollowUp(curPt, cq, nextSelectedTravel, teleports, u
 			x = cq.starter.x,
 			y = cq.starter.y,
 			pos = cq.starter.pos,
-			zoneName = FQRP.MapName(cq.starter.map),
+			zoneName = QRP.MapName(cq.starter.map),
 			npcName = cq.starterName,
 			workSecs = 10,
 		}
@@ -376,7 +400,7 @@ local function EvaluateChainFollowUp(curPt, cq, nextSelectedTravel, teleports, u
 					x = bestC.x,
 					y = bestC.y,
 					pos = bestC.pos,
-					zoneName = FQRP.MapName(bestC.map),
+					zoneName = QRP.MapName(bestC.map),
 					npcName = bestC.npcName or bestC.label,
 					itemID = obj.itemID,
 					itemName = obj.itemName,
@@ -401,7 +425,7 @@ local function EvaluateChainFollowUp(curPt, cq, nextSelectedTravel, teleports, u
 		x = cq.turnIn.x,
 		y = cq.turnIn.y,
 		pos = cq.turnIn.pos,
-		zoneName = cq.turnIn.zoneName or FQRP.MapName(cq.turnIn.map),
+		zoneName = cq.turnIn.zoneName or QRP.MapName(cq.turnIn.map),
 		npcName = cq.turnIn.npcName,
 		workSecs = 15,
 	}
@@ -427,14 +451,14 @@ function Planner.Recompute(force)
 		return lastPlan
 	end
 
-	local quests = FQRP.QuestAnalyzer.ScanQuestLog(force)
+	local quests = QRP.QuestAnalyzer.ScanQuestLog(force)
 	local inLogSet = {}
 	for _, q in ipairs(quests) do inLogSet[q.questID] = true end
-	local targetDungeon = FQRP.charDB and FQRP.charDB.targetDungeon or nil
-	local dungeonObj = targetDungeon and FQRP.Data and FQRP.Data.GetDungeonByAreaId and FQRP.Data.GetDungeonByAreaId(targetDungeon) or nil
+	local targetDungeon = QRP.charDB and QRP.charDB.targetDungeon or nil
+	local dungeonObj = targetDungeon and QRP.Data and QRP.Data.GetDungeonByAreaId and QRP.Data.GetDungeonByAreaId(targetDungeon) or nil
 	local availQuests = {}
-	if targetDungeon and dungeonObj and FQRP.QuestAnalyzer and FQRP.QuestAnalyzer.ScanDungeonQuests then
-		local preQ, dPickups = FQRP.QuestAnalyzer.ScanDungeonQuests(dungeonObj, true)
+	if targetDungeon and dungeonObj and QRP.QuestAnalyzer and QRP.QuestAnalyzer.ScanDungeonQuests then
+		local preQ, dPickups = QRP.QuestAnalyzer.ScanDungeonQuests(dungeonObj, true)
 		local seenAvail = {}
 		for _, q in ipairs(preQ) do
 			if q.isAvailable and not inLogSet[q.questID] and not seenAvail[q.questID] then
@@ -449,30 +473,30 @@ function Planner.Recompute(force)
 			end
 		end
 	else
-		availQuests = FQRP.QuestAnalyzer.ScanAvailableQuests and FQRP.QuestAnalyzer.ScanAvailableQuests(force, false) or {}
+		availQuests = QRP.QuestAnalyzer.ScanAvailableQuests and QRP.QuestAnalyzer.ScanAvailableQuests(force, false) or {}
 	end
-	if FQRP.charDB and FQRP.charDB.manualQuests and next(FQRP.charDB.manualQuests) then
+	if QRP.charDB and QRP.charDB.manualQuests and next(QRP.charDB.manualQuests) then
 		local seenAvail = {}
 		for _, q in ipairs(availQuests) do seenAvail[q.questID] = true end
-		FQRP.charDB.selectedQuests = FQRP.charDB.selectedQuests or {}
-		local deselected = FQRP.charDB.deselectedQuests or {}
+		QRP.charDB.selectedQuests = QRP.charDB.selectedQuests or {}
+		local deselected = QRP.charDB.deselectedQuests or {}
 		local toClear = {}
-		for qid in pairs(FQRP.charDB.manualQuests) do
-			local completed = C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and FQRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, qid)
+		for qid in pairs(QRP.charDB.manualQuests) do
+			local completed = C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and QRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, qid)
 			if completed then
 				toClear[#toClear + 1] = qid
-				FQRP.charDB.selectedQuests[qid] = nil
+				QRP.charDB.selectedQuests[qid] = nil
 			elseif inLogSet[qid] then
 				toClear[#toClear + 1] = qid
 				if not deselected[qid] then
-					FQRP.charDB.selectedQuests[qid] = true
+					QRP.charDB.selectedQuests[qid] = true
 				end
 			else
 				if not deselected[qid] then
-					FQRP.charDB.selectedQuests[qid] = true
+					QRP.charDB.selectedQuests[qid] = true
 				end
 				if not seenAvail[qid] then
-					local desc = FQRP.QuestAnalyzer.BuildQuestByID and FQRP.QuestAnalyzer.BuildQuestByID(qid)
+					local desc = QRP.QuestAnalyzer.BuildQuestByID and QRP.QuestAnalyzer.BuildQuestByID(qid)
 					if desc then
 						seenAvail[qid] = true
 						availQuests[#availQuests + 1] = desc
@@ -483,94 +507,99 @@ function Planner.Recompute(force)
 			end
 		end
 		for _, qid in ipairs(toClear) do
-			FQRP.charDB.manualQuests[qid] = nil
+			QRP.charDB.manualQuests[qid] = nil
 		end
 	end
-	local playerSideTag = (FQRP.PlayerSide() == "Horde") and "H" or "A"
+	local playerSideTag = (QRP.PlayerSide() == "Horde") and "H" or "A"
 	local viewingOtherFactionDungeon = (dungeonObj and dungeonObj.side and dungeonObj.side ~= "AH" and dungeonObj.side ~= playerSideTag) and true or false
-	local startPt, teleports
+	local startPt, teleports, activeFlight
 	if viewingOtherFactionDungeon then
 		if dungeonObj.side == "H" then
-			startPt = FQRP.Travel.Point(1454, 52.0, 64.0) -- Orgrimmar
+			startPt = QRP.Travel.Point(1454, 52.0, 64.0) -- Orgrimmar
 		else
-			startPt = FQRP.Travel.Point(1453, 53.6, 59.8) -- Stormwind City
+			startPt = QRP.Travel.Point(1453, 53.6, 59.8) -- Stormwind City
 		end
 		teleports = {} -- Don't use the player's own opposite-faction Hearthstone/teleports
 	else
-		startPt = FQRP.Travel.PlayerPoint()
-		teleports = FQRP.Travel.GetTeleports()
+		activeFlight = QRP.Travel.ActiveFlight and QRP.Travel.ActiveFlight() or nil
+		if activeFlight and activeFlight.pos then
+			startPt = activeFlight.pos
+		else
+			startPt = QRP.Travel.PlayerPoint()
+		end
+		teleports = QRP.Travel.GetTeleports()
 	end
-	local speed, speedLabel = FQRP.Travel.PlayerGroundSpeed()
+	local speed, speedLabel = QRP.Travel.PlayerGroundSpeed()
 	-- In Dungeon mode, do NOT auto-expand post-dungeon world chains (e.g., Third and Fourth Mosh'aru Tablets)
-	local includeChains = (not targetDungeon) and ((FQRP.db == nil) or (FQRP.db.includeChains ~= false))
-	local includeBooks = (FQRP.db == nil) or (FQRP.db.includeLibraryBooks ~= false)
+	local includeChains = (not targetDungeon) and ((QRP.db == nil) or (QRP.db.includeChains ~= false))
+	local includeBooks = (QRP.db == nil) or (QRP.db.includeLibraryBooks ~= false)
 	local excludeInstances
 	if targetDungeon then
 		excludeInstances = false
 	else
-		excludeInstances = (FQRP.db == nil) or (FQRP.db.excludeInstances ~= false)
+		excludeInstances = (QRP.db == nil) or (QRP.db.excludeInstances ~= false)
 	end
-	local includeTownPrep = (FQRP.db == nil) or (FQRP.db.includeTownPrep ~= false)
-	local targetZone = FQRP.charDB and FQRP.charDB.targetZone or nil
+	local includeTownPrep = (QRP.db == nil) or (QRP.db.includeTownPrep ~= false)
+	local targetZone = QRP.charDB and QRP.charDB.targetZone or nil
 
 	-- Auto-select any chain follow-up quest that was unlocked by a previously selected quest,
 	-- and any newly available quests starting in targetZone (respecting manual deselections).
-	if FQRP.charDB then
-		FQRP.charDB.selectedQuests = FQRP.charDB.selectedQuests or {}
-		FQRP.charDB.deselectedQuests = FQRP.charDB.deselectedQuests or {}
-		FQRP.charDB.expectedChainQuests = FQRP.charDB.expectedChainQuests or {}
-		local deselected = FQRP.charDB.deselectedQuests
+	if QRP.charDB then
+		QRP.charDB.selectedQuests = QRP.charDB.selectedQuests or {}
+		QRP.charDB.deselectedQuests = QRP.charDB.deselectedQuests or {}
+		QRP.charDB.expectedChainQuests = QRP.charDB.expectedChainQuests or {}
+		local deselected = QRP.charDB.deselectedQuests
 		if includeChains then
-			if excludeInstances and FQRP.QuestAnalyzer and FQRP.QuestAnalyzer.IsInstanceQuest then
-				for qid in pairs(FQRP.charDB.expectedChainQuests) do
-					if FQRP.QuestAnalyzer.IsInstanceQuest(qid) then
-						FQRP.charDB.expectedChainQuests[qid] = nil
+			if excludeInstances and QRP.QuestAnalyzer and QRP.QuestAnalyzer.IsInstanceQuest then
+				for qid in pairs(QRP.charDB.expectedChainQuests) do
+					if QRP.QuestAnalyzer.IsInstanceQuest(qid) then
+						QRP.charDB.expectedChainQuests[qid] = nil
 					end
 				end
 			end
 			for _, q in ipairs(quests) do
-				if FQRP.charDB.expectedChainQuests[q.questID] and not deselected[q.questID] then
+				if QRP.charDB.expectedChainQuests[q.questID] and not deselected[q.questID] then
 					if excludeInstances and (q.isDungeon or q.isRaid) then
-						FQRP.charDB.expectedChainQuests[q.questID] = nil
+						QRP.charDB.expectedChainQuests[q.questID] = nil
 					else
-						FQRP.charDB.selectedQuests[q.questID] = true
-						FQRP.charDB.expectedChainQuests[q.questID] = nil
+						QRP.charDB.selectedQuests[q.questID] = true
+						QRP.charDB.expectedChainQuests[q.questID] = nil
 					end
 				end
 			end
 			for _, q in ipairs(availQuests) do
-				if FQRP.charDB.expectedChainQuests[q.questID] and not deselected[q.questID] then
+				if QRP.charDB.expectedChainQuests[q.questID] and not deselected[q.questID] then
 					if excludeInstances and (q.isDungeon or q.isRaid) then
-						FQRP.charDB.expectedChainQuests[q.questID] = nil
+						QRP.charDB.expectedChainQuests[q.questID] = nil
 					else
-						FQRP.charDB.selectedQuests[q.questID] = true
-						FQRP.charDB.expectedChainQuests[q.questID] = nil
+						QRP.charDB.selectedQuests[q.questID] = true
+						QRP.charDB.expectedChainQuests[q.questID] = nil
 					end
 				end
 			end
 		end
 		if targetZone and not targetDungeon then
-			local includeOpt = (FQRP.db ~= nil and FQRP.db.includeOptionalChains == true)
-			local optIds = FQRP.Data and FQRP.Data.OptionalQuestIds
+			local includeOpt = (QRP.db ~= nil and QRP.db.includeOptionalChains == true)
+			local optIds = QRP.Data and QRP.Data.OptionalQuestIds
 			for _, q in ipairs(availQuests) do
 				if not (q.isDungeon or q.isRaid)
 					and not deselected[q.questID]
 					and q.starter and q.starter.map == targetZone
 					and (includeOpt or not (optIds and optIds[q.questID])) then
-					FQRP.charDB.selectedQuests[q.questID] = true
+					QRP.charDB.selectedQuests[q.questID] = true
 				end
 			end
 		end
 	end
 
 	-- Clean up selectedQuests for quests neither in the log nor available on the map
-	if FQRP.charDB and FQRP.charDB.selectedQuests then
+	if QRP.charDB and QRP.charDB.selectedQuests then
 		local valid = {}
 		for _, q in ipairs(quests) do valid[q.questID] = true end
 		for _, q in ipairs(availQuests) do valid[q.questID] = true end
-		for qid in pairs(FQRP.charDB.selectedQuests) do
+		for qid in pairs(QRP.charDB.selectedQuests) do
 			if not valid[qid] then
-				FQRP.charDB.selectedQuests[qid] = nil
+				QRP.charDB.selectedQuests[qid] = nil
 			end
 		end
 	end
@@ -586,7 +615,7 @@ function Planner.Recompute(force)
 
 	local function IsExcludedInstance(q)
 		if not (excludeInstances and (q.isDungeon or q.isRaid)) then return false end
-		if FQRP.charDB and FQRP.charDB.manualQuests and FQRP.charDB.manualQuests[q.questID] then
+		if QRP.charDB and QRP.charDB.manualQuests and QRP.charDB.manualQuests[q.questID] then
 			return false
 		end
 		return true
@@ -609,17 +638,62 @@ function Planner.Recompute(force)
 	end
 
 	local craftItems, ahItems, prepItemSet, bankItems = {}, {}, {}, {}
-	if includeTownPrep and #selectedQuestObjs > 0 and FQRP.QuestAnalyzer and FQRP.QuestAnalyzer.CollectTownPrepItems then
-		craftItems, ahItems, prepItemSet, bankItems = FQRP.QuestAnalyzer.CollectTownPrepItems(selectedQuestObjs, activeZones, excludeInstances)
+	if includeTownPrep and #selectedQuestObjs > 0 and QRP.QuestAnalyzer and QRP.QuestAnalyzer.CollectTownPrepItems then
+		craftItems, ahItems, prepItemSet, bankItems = QRP.QuestAnalyzer.CollectTownPrepItems(selectedQuestObjs, activeZones, excludeInstances)
+	end
+
+	-- Surface unselected quest-log quests whose chain leads into any active zone
+	-- (e.g. turning in "The Borrower" in Gadgetzan to pick up "The Super Snapper FX"
+	-- for Gammerita in The Hinterlands) as [Optional] steps.
+	local optionalChainQuests = {}
+	if includeChains and not targetDungeon and #selectedQuestObjs > 0 and QRP.QuestAnalyzer and QRP.QuestAnalyzer.GetChainFollowUps then
+		local deselected = (QRP.charDB and QRP.charDB.deselectedQuests) or {}
+		for _, q in ipairs(quests) do
+			if not Planner.IsSelected(q.questID)
+				and not deselected[q.questID]
+				and not IsExcludedInstance(q)
+				and q.hasChain
+				and q.turnIn and q.turnIn.pos then
+				local followUps = QRP.QuestAnalyzer.GetChainFollowUps(q.questID, 2, excludeInstances)
+				for _, cq in ipairs(followUps) do
+					local matchedMap = nil
+					if cq.objectives then
+						for _, obj in ipairs(cq.objectives) do
+							if obj.spawns then
+								for _, sp in ipairs(obj.spawns) do
+									if sp.map and activeZones[sp.map] then
+										matchedMap = sp.map
+										break
+									end
+								end
+							end
+							if matchedMap then break end
+						end
+					end
+					if not matchedMap and cq.turnIn and cq.turnIn.map and activeZones[cq.turnIn.map] and cq.turnIn.map ~= q.turnIn.map then
+						matchedMap = cq.turnIn.map
+					end
+					if matchedMap then
+						optionalChainQuests[q.questID] = {
+							title = cq.title or ("Quest #" .. tostring(cq.questID)),
+							zoneName = QRP.MapName(matchedMap),
+						}
+						break
+					end
+				end
+			end
+		end
 	end
 
 	local function AddQuestTasks(q)
-		if not (Planner.IsSelected(q.questID) and not IsExcludedInstance(q) and q.turnIn and q.turnIn.pos) then return end
-		if includeChains and q.nextQuestInChain and q.nextQuestInChain > 0 and FQRP.charDB and FQRP.charDB.expectedChainQuests then
-			local nextIsInstance = excludeInstances and FQRP.QuestAnalyzer and FQRP.QuestAnalyzer.IsInstanceQuest
-				and FQRP.QuestAnalyzer.IsInstanceQuest(q.nextQuestInChain)
+		local optChain = optionalChainQuests[q.questID]
+		if not ((Planner.IsSelected(q.questID) or optChain) and not IsExcludedInstance(q) and q.turnIn and q.turnIn.pos) then return end
+		local optTip = optChain and string.format("Unlocks '%s' in %s", optChain.title, optChain.zoneName) or nil
+		if includeChains and q.nextQuestInChain and q.nextQuestInChain > 0 and QRP.charDB and QRP.charDB.expectedChainQuests then
+			local nextIsInstance = excludeInstances and QRP.QuestAnalyzer and QRP.QuestAnalyzer.IsInstanceQuest
+				and QRP.QuestAnalyzer.IsInstanceQuest(q.nextQuestInChain)
 			if not nextIsInstance then
-				FQRP.charDB.expectedChainQuests[q.nextQuestInChain] = true
+				QRP.charDB.expectedChainQuests[q.nextQuestInChain] = true
 			end
 		end
 		selectedCount = selectedCount + 1
@@ -637,7 +711,7 @@ function Planner.Recompute(force)
 				x = q.starter.x,
 				y = q.starter.y,
 				pos = q.starter.pos,
-				zoneName = FQRP.MapName(q.starter.map),
+				zoneName = QRP.MapName(q.starter.map),
 				npcName = q.starterName,
 				isCompletedByPlayer = q.isCompletedByPlayer,
 				isOptionalLong = q.isOptionalLong,
@@ -683,6 +757,8 @@ function Planner.Recompute(force)
 							rem = obj.rem,
 							objText = obj.text,
 							workSecs = obj.workSecs or 15,
+							isOptionalChain = (optChain ~= nil),
+							tip = optTip,
 							done = false,
 						}
 					end
@@ -700,10 +776,12 @@ function Planner.Recompute(force)
 			x = q.turnIn.x,
 			y = q.turnIn.y,
 			pos = q.turnIn.pos,
-			zoneName = q.turnIn.zoneName or FQRP.MapName(q.turnIn.map),
+			zoneName = q.turnIn.zoneName or QRP.MapName(q.turnIn.map),
 			npcName = q.turnIn.npcName,
 			hasChain = q.hasChain,
 			workSecs = 15,
+			isOptionalChain = (optChain ~= nil),
+			tip = optTip,
 			done = false,
 		}
 	end
@@ -713,9 +791,9 @@ function Planner.Recompute(force)
 
 	-- Add missing Library Books in the zones the player is already questing in
 	local bookCount = 0
-	local skippedOpt = (FQRP.charDB and FQRP.charDB.skippedOptionals) or {}
-	if includeBooks and selectedCount > 0 and FQRP.LibraryBooks and FQRP.LibraryBooks.MissingInZones then
-		for _, b in ipairs(FQRP.LibraryBooks.MissingInZones(activeZones)) do
+	local skippedOpt = (QRP.charDB and QRP.charDB.skippedOptionals) or {}
+	if includeBooks and selectedCount > 0 and QRP.LibraryBooks and QRP.LibraryBooks.MissingInZones then
+		for _, b in ipairs(QRP.LibraryBooks.MissingInZones(activeZones)) do
 			if not skippedOpt["book:" .. tostring(b.id)] then
 				bookCount = bookCount + 1
 				tasks[#tasks + 1] = {
@@ -756,7 +834,7 @@ function Planner.Recompute(force)
 			x = startPt and startPt.x or nil,
 			y = startPt and startPt.y or nil,
 			pos = startPt,
-			zoneName = startPt and FQRP.MapName(startPt.map, startPt.x, startPt.y) or "Bank",
+			zoneName = startPt and QRP.MapName(startPt.map, startPt.x, startPt.y) or "Bank",
 			workSecs = 15,
 			done = true,
 		}
@@ -780,7 +858,7 @@ function Planner.Recompute(force)
 			x = startPt and startPt.x or nil,
 			y = startPt and startPt.y or nil,
 			pos = startPt,
-			zoneName = startPt and FQRP.MapName(startPt.map) or "Before leaving town",
+			zoneName = startPt and QRP.MapName(startPt.map) or "Before leaving town",
 			workSecs = #craftItems * 20,
 			done = true,
 		}
@@ -816,7 +894,7 @@ function Planner.Recompute(force)
 				end
 			end
 		end
-		local ahLoc = (FQRP.Data and FQRP.Data.NearestAuctionHouse and FQRP.Data.NearestAuctionHouse(startPt, targetPt, teleports)) or nil
+		local ahLoc = (QRP.Data and QRP.Data.NearestAuctionHouse and QRP.Data.NearestAuctionHouse(startPt, targetPt, teleports)) or nil
 		local parts = {}
 		local tipLines = {}
 		for _, it in ipairs(ahItems) do
@@ -835,7 +913,7 @@ function Planner.Recompute(force)
 			x = ahLoc and ahLoc.x or (startPt and startPt.x or nil),
 			y = ahLoc and ahLoc.y or (startPt and startPt.y or nil),
 			pos = ahLoc and ahLoc.pos or startPt,
-			zoneName = ahLoc and ahLoc.zoneName or (startPt and FQRP.MapName(startPt.map) or "Capital City"),
+			zoneName = ahLoc and ahLoc.zoneName or (startPt and QRP.MapName(startPt.map) or "Capital City"),
 			npcName = ahLoc and ahLoc.name or "Auctioneer",
 			workSecs = 60 + #ahItems * 15,
 			done = true,
@@ -897,7 +975,7 @@ function Planner.Recompute(force)
 
 	local chainCount = 0
 	local remaining = #tasks
-	local deferred = (FQRP.charDB and FQRP.charDB.deferredQuests) or {}
+	local deferred = (QRP.charDB and QRP.charDB.deferredQuests) or {}
 	local usedTeleports = {}
 
 	-- Precompute overlapping objective -> unpicked-up quest pickup links so we don't
@@ -1070,7 +1148,7 @@ function Planner.Recompute(force)
 			chosen.x = bestCand.x
 			chosen.y = bestCand.y
 			chosen.pos = bestCand.pos
-			chosen.zoneName = FQRP.MapName(bestCand.map)
+			chosen.zoneName = QRP.MapName(bestCand.map)
 			chosen.npcName = bestCand.npcName or bestCand.label
 		end
 
@@ -1110,10 +1188,10 @@ function Planner.Recompute(force)
 				end
 			end
 
-			local followUps = FQRP.QuestAnalyzer.GetChainFollowUps(chosen.questID, 3, excludeInstances)
+			local followUps = QRP.QuestAnalyzer.GetChainFollowUps(chosen.questID, 3, excludeInstances)
 			local chainPt = curPt
 			for _, cq in ipairs(followUps) do
-				local ok, cSteps, endPt, nextUsed, deferToTasks = EvaluateChainFollowUp(chainPt, cq, nextSelTravel, teleports, usedTeleports, hasRemainingInZone, prepItemSet)
+				local ok, cSteps, endPt, nextUsed, deferToTasks = EvaluateChainFollowUp(chainPt, cq, nextSelTravel, teleports, usedTeleports, hasRemainingInZone, prepItemSet, activeZones)
 				if not ok then break end
 				chainCount = chainCount + 1
 				if deferToTasks then
@@ -1180,7 +1258,7 @@ function Planner.Recompute(force)
 
 		local function SegTime(p1, p2)
 			if not (p1 and p2) then return 0 end
-			return FQRP.Travel.Time(p1, p2)
+			return QRP.Travel.Time(p1, p2)
 		end
 
 		local minIdx = #prepTasks + 1
@@ -1261,8 +1339,8 @@ function Planner.Recompute(force)
 				local bestCost = math.huge
 				for _, c in ipairs(ti.candidates) do
 					if c.pos and c.map == ti.map then
-						local cost = (prevPos and FQRP.Travel.Time(prevPos, c.pos) or 0)
-							+ (nextPos and FQRP.Travel.Time(c.pos, nextPos) or 0)
+						local cost = (prevPos and QRP.Travel.Time(prevPos, c.pos) or 0)
+							+ (nextPos and QRP.Travel.Time(c.pos, nextPos) or 0)
 						if cost < bestCost then
 							bestCost = cost
 							bestC = c
@@ -1274,7 +1352,7 @@ function Planner.Recompute(force)
 					ti.x = bestC.x
 					ti.y = bestC.y
 					ti.pos = bestC.pos
-					ti.zoneName = FQRP.MapName(bestC.map)
+					ti.zoneName = QRP.MapName(bestC.map)
 					ti.npcName = bestC.npcName or bestC.label or ti.npcName
 				end
 			end
@@ -1283,16 +1361,16 @@ function Planner.Recompute(force)
 
 	-- Check if grabbing any unknown flight point along the way strictly saves total route time.
 	-- Skip on large dungeon prep routes (25+ steps) to avoid UI lag spikes.
-	if #orderedTasks >= 2 and #orderedTasks <= 25 and not (FQRP.db and FQRP.db.assumeAllFlights) then
+	if #orderedTasks >= 2 and #orderedTasks <= 25 and not (QRP.db and QRP.db.assumeAllFlights) then
 		local function SimRouteTime(taskList, tempSet)
 			local t = 0
 			local p = startPt
 			local simUsed = {}
-			FQRP.Travel.SetTempKnownFlights(nil)
+			QRP.Travel.SetTempKnownFlights(nil)
 			for _, tk in ipairs(taskList) do
 				if tk.kind == "flightPickup" and tk.fpID then
 					tempSet[tk.fpID] = true
-					FQRP.Travel.SetTempKnownFlights(tempSet)
+					QRP.Travel.SetTempKnownFlights(tempSet)
 				end
 				if p and tk.pos then
 					local lt, tp = BestLegTime(p, tk.pos, teleports, simUsed)
@@ -1302,7 +1380,7 @@ function Planner.Recompute(force)
 				t = t + (tk.workSecs or 15)
 				if tk.pos then p = tk.pos end
 			end
-			FQRP.Travel.SetTempKnownFlights(nil)
+			QRP.Travel.SetTempKnownFlights(nil)
 			return t
 		end
 
@@ -1312,7 +1390,7 @@ function Planner.Recompute(force)
 			if tk.map then zoneSet[tk.map] = true end
 		end
 
-		local unknownFlights = FQRP.Travel.UnknownFactionFlights()
+		local unknownFlights = QRP.Travel.UnknownFactionFlights()
 		local candidates = {}
 		for _, fp in ipairs(unknownFlights) do
 			if not skippedOpt["fp:" .. tostring(fp.fpID)] then
@@ -1320,7 +1398,7 @@ function Planner.Recompute(force)
 					candidates[#candidates + 1] = fp
 				else
 					for _, tk in ipairs(orderedTasks) do
-						if tk.pos and tk.pos.inst == fp.pos.inst and FQRP.Travel.Time(tk.pos, fp.pos) <= 180 then
+						if tk.pos and tk.pos.inst == fp.pos.inst and QRP.Travel.Time(tk.pos, fp.pos) <= 180 then
 							candidates[#candidates + 1] = fp
 							break
 						end
@@ -1338,7 +1416,7 @@ function Planner.Recompute(force)
 				local prevPt = (ins == 1) and startPt or orderedTasks[ins - 1].pos
 				if prevPt and prevPt.inst == fp.pos.inst then
 					local nextTk = orderedTasks[ins]
-					local toFp = FQRP.Travel.Time(prevPt, fp.pos)
+					local toFp = QRP.Travel.Time(prevPt, fp.pos)
 					if (prevPt.map == fp.map) or (nextTk and nextTk.map == fp.map) or (toFp <= 180) then
 						local testList = {}
 						for k = 1, ins - 1 do testList[#testList + 1] = orderedTasks[k] end
@@ -1350,7 +1428,7 @@ function Planner.Recompute(force)
 							x = fp.x,
 							y = fp.y,
 							pos = fp.pos,
-							zoneName = FQRP.MapName(fp.map),
+							zoneName = QRP.MapName(fp.map),
 							workSecs = 10,
 						}
 						for k = ins, #orderedTasks do testList[#testList + 1] = orderedTasks[k] end
@@ -1364,8 +1442,8 @@ function Planner.Recompute(force)
 						elseif toFp <= 180 then
 							-- Also grab if it's a reasonable detour (<= 240s) right next to a stop (including cross-border)
 							local nextPt = nextTk and nextTk.pos
-							local baseLeg = nextPt and FQRP.Travel.Time(prevPt, nextPt) or 0
-							local viaFp = toFp + (nextPt and FQRP.Travel.Time(fp.pos, nextPt) or toFp)
+							local baseLeg = nextPt and QRP.Travel.Time(prevPt, nextPt) or 0
+							local viaFp = toFp + (nextPt and QRP.Travel.Time(fp.pos, nextPt) or toFp)
 							local detour = viaFp - baseLeg
 							if detour <= 240 and detour < bestDetour then
 								bestDetour = detour
@@ -1386,12 +1464,12 @@ function Planner.Recompute(force)
 					x = fp.x,
 					y = fp.y,
 					pos = fp.pos,
-					zoneName = FQRP.MapName(fp.map),
+					zoneName = QRP.MapName(fp.map),
 					workSecs = 10,
 				})
 				activeTemp[fp.fpID] = true
 				baseTime = bestNewTime
-			elseif bestNearbyPos and (FQRP.db == nil or FQRP.db.includeNearbyFlights ~= false) then
+			elseif bestNearbyPos and (QRP.db == nil or QRP.db.includeNearbyFlights ~= false) then
 				table.insert(orderedTasks, bestNearbyPos, {
 					kind = "flightPickup",
 					fpID = fp.fpID,
@@ -1402,7 +1480,7 @@ function Planner.Recompute(force)
 					x = fp.x,
 					y = fp.y,
 					pos = fp.pos,
-					zoneName = FQRP.MapName(fp.map),
+					zoneName = QRP.MapName(fp.map),
 					workSecs = 10,
 				})
 				activeTemp[fp.fpID] = true
@@ -1415,9 +1493,29 @@ function Planner.Recompute(force)
 	local totalTravel = 0
 	local totalWork = 0
 	local navPt = startPt
+	if activeFlight and activeFlight.pos then
+		local curPlayerPt = QRP.Travel.PlayerPoint and QRP.Travel.PlayerPoint() or nil
+		local remDist = (curPlayerPt and QRP.Travel.Distance and QRP.Travel.Distance(curPlayerPt, activeFlight.pos)) or 0
+		local remSecs = (remDist and remDist < math.huge and remDist > 0) and math.max(5, math.floor(remDist / 20.5 + 0.5)) or 10
+		steps[#steps + 1] = {
+			kind = "fly",
+			map = activeFlight.map,
+			x = activeFlight.x,
+			y = activeFlight.y,
+			destMap = activeFlight.map,
+			destX = activeFlight.x,
+			destY = activeFlight.y,
+			destName = activeFlight.name,
+			zoneName = QRP.MapName(activeFlight.map),
+			label = "Flying to " .. (activeFlight.name or "Destination"),
+			secs = remSecs,
+			inFlight = true,
+		}
+		totalTravel = totalTravel + remSecs
+	end
 	local expandTemp = {}
 	local expandUsed = {}
-	FQRP.Travel.SetTempKnownFlights(nil)
+	QRP.Travel.SetTempKnownFlights(nil)
 
 	for _, task in ipairs(orderedTasks) do
 		if navPt and task.pos and not viewingOtherFactionDungeon and not task.isOtherFaction then
@@ -1436,7 +1534,7 @@ function Planner.Recompute(force)
 				navPt = tp.dest
 			end
 
-			local travelSteps, segSecs = FQRP.Travel.Steps(navPt, task.pos)
+			local travelSteps, segSecs = QRP.Travel.Steps(navPt, task.pos)
 			for _, ts in ipairs(travelSteps or {}) do
 				ts.label = ts.label or (ts.kind == "fly" and ("Fly to " .. (ts.destName or ""))) or "Travel"
 				steps[#steps + 1] = ts
@@ -1446,10 +1544,10 @@ function Planner.Recompute(force)
 
 		if task.kind == "flightPickup" and task.fpID then
 			expandTemp[task.fpID] = true
-			FQRP.Travel.SetTempKnownFlights(expandTemp)
+			QRP.Travel.SetTempKnownFlights(expandTemp)
 		end
 
-		local fTag = FQRP.FormatFactionTag and FQRP.FormatFactionTag(task.factionTag) or ""
+		local fTag = QRP.FormatFactionTag and QRP.FormatFactionTag(task.factionTag) or ""
 		local label
 		if task.kind == "pickup" then
 			if task.isCompletedByPlayer then
@@ -1469,9 +1567,9 @@ function Planner.Recompute(force)
 			label = string.format("[Book] %s", task.title or "Library Book")
 		elseif task.kind == "flightPickup" then
 			if task.nearby then
-				label = string.format("[Optional] Grab Flight Point: %s (+%s)", task.title or "Flight Master", FQRP.FormatTime(task.detourSecs or 10))
+				label = string.format("[Optional] Grab Flight Point: %s (+%s)", task.title or "Flight Master", QRP.FormatTime(task.detourSecs or 10))
 			else
-				label = string.format("Grab Flight Point: %s (saves %s)", task.title or "Flight Master", FQRP.FormatTime(task.savedSecs or 0))
+				label = string.format("Grab Flight Point: %s (saves %s)", task.title or "Flight Master", QRP.FormatTime(task.savedSecs or 0))
 			end
 		elseif task.kind == "chainPickup" then
 			label = string.format("[Chain +%d] Pick up: %s%s", task.chainDepth or 1, task.title, fTag)
@@ -1489,6 +1587,10 @@ function Planner.Recompute(force)
 			label = string.format("AH Buy: %s", task.summary or "Quest items")
 		end
 
+		if task.isOptionalChain and (task.kind == "turnin" or task.kind == "objective" or task.kind == "buy" or task.kind == "pickup") then
+			label = "[Optional] " .. label
+		end
+
 		local wSecs = task.workSecs or 15
 		totalWork = totalWork + wSecs
 
@@ -1502,7 +1604,7 @@ function Planner.Recompute(force)
 			map = task.map,
 			x = task.x,
 			y = task.y,
-			zoneName = task.zoneName or FQRP.MapName(task.map),
+			zoneName = task.zoneName or QRP.MapName(task.map),
 			npcName = task.npcName,
 			itemID = task.itemID,
 			items = task.items,
@@ -1513,15 +1615,16 @@ function Planner.Recompute(force)
 			chainDepth = task.chainDepth,
 			isCompletedByPlayer = task.isCompletedByPlayer,
 			isOptionalLong = task.isOptionalLong,
+			isOptionalChain = task.isOptionalChain,
 			isOtherFaction = task.isOtherFaction,
 		}
 		if task.pos then navPt = task.pos end
 	end
 
-	FQRP.Travel.SetTempKnownFlights(nil)
+	QRP.Travel.SetTempKnownFlights(nil)
 
-	if FQRP.charDB then
-		FQRP.charDB.route = steps
+	if QRP.charDB then
+		QRP.charDB.route = steps
 	end
 
 	lastPlan = {

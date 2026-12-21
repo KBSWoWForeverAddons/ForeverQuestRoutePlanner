@@ -1,9 +1,9 @@
--- Forever Quest Route Planner: Compact Route Guide HUD (matching Forever Writs Route style),
+-- Quest Route Planner: Compact Route Guide HUD (matching Forever Writs Route style),
 -- Navigation Arrow, Native Waypoints, and optional TomTom integration.
-local _, FQRP = ...
+local _, QRP = ...
 
 local Guide = {}
-FQRP.RouteGuide = Guide
+QRP.RouteGuide = Guide
 
 local GUIDE_W = 310
 local MAX_ROWS = 10
@@ -39,14 +39,14 @@ local STEP_ICONS = {
 }
 
 local function Steps()
-	if not (FQRP.charDB and FQRP.charDB.routeStarted) then return {} end
-	return FQRP.charDB.route or {}
+	if not (QRP.charDB and QRP.charDB.routeStarted) then return {} end
+	return QRP.charDB.route or {}
 end
 
 local function Manual()
-	if not FQRP.charDB then return {} end
-	FQRP.charDB.manualSteps = FQRP.charDB.manualSteps or {}
-	return FQRP.charDB.manualSteps
+	if not QRP.charDB then return {} end
+	QRP.charDB.manualSteps = QRP.charDB.manualSteps or {}
+	return QRP.charDB.manualSteps
 end
 
 local function SetWaypoint(step)
@@ -89,40 +89,40 @@ IsStepDone = function(i)
 
 	if s.isCompletedByPlayer or s.isOptionalLong or s.isOtherFaction then return true end
 	if (s.kind == "turnin" or s.kind == "chainTurnin") and s.questID then
-		if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and FQRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, s.questID) then
+		if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and QRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, s.questID) then
 			return true
 		end
 	elseif (s.kind == "pickup" or s.kind == "chainPickup") and s.questID then
-		if C_QuestLog and C_QuestLog.IsOnQuest and FQRP.SafeCall(C_QuestLog.IsOnQuest, s.questID) then
+		if C_QuestLog and C_QuestLog.IsOnQuest and QRP.SafeCall(C_QuestLog.IsOnQuest, s.questID) then
 			return true
 		end
-		if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and FQRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, s.questID) then
+		if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and QRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, s.questID) then
 			return true
 		end
 	elseif s.kind == "book" and s.bookID then
-		if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and FQRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, s.bookID) then
+		if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and QRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, s.bookID) then
 			return true
 		end
-		if FQRP.LibraryBooks and FQRP.LibraryBooks.IsBookCollectedOrTurnedIn and s.bookRef then
-			if FQRP.LibraryBooks.IsBookCollectedOrTurnedIn(s.bookRef) then return true end
+		if QRP.LibraryBooks and QRP.LibraryBooks.IsBookCollectedOrTurnedIn and s.bookRef then
+			if QRP.LibraryBooks.IsBookCollectedOrTurnedIn(s.bookRef) then return true end
 		end
 	elseif s.kind == "flightPickup" and s.fpID then
-		if FQRP.charDB and FQRP.charDB.knownFlightNodes and FQRP.charDB.knownFlightNodes[s.fpID] then
+		if QRP.charDB and QRP.charDB.knownFlightNodes and QRP.charDB.knownFlightNodes[s.fpID] then
 			return true
 		end
 	elseif (s.kind == "ah" or s.kind == "craft" or s.kind == "bank") and type(s.items) == "table" and #s.items > 0 then
 		for _, it in ipairs(s.items) do
-			if FQRP.BagCount(it.itemID) < (it.required or 1) then
+			if QRP.BagCount(it.itemID) < (it.required or 1) then
 				return false
 			end
 		end
 		return true
 	elseif s.kind == "road" and s.destMap then
-		local p = FQRP.Travel.PlayerPoint()
+		local p = QRP.Travel.PlayerPoint()
 		if p and p.map == s.destMap and ArePriorStepsDone(i) then return true end
 	elseif s.kind == "fly" and s.destMap then
-		local p = FQRP.Travel.PlayerPoint()
-		if p and p.map == s.destMap and not FQRP.SafeCall(UnitOnTaxi, "player") and ArePriorStepsDone(i) then return true end
+		local p = QRP.Travel.PlayerPoint()
+		if p and p.map == s.destMap and not QRP.SafeCall(UnitOnTaxi, "player") and ArePriorStepsDone(i) then return true end
 	end
 
 	return false
@@ -137,16 +137,16 @@ local function CurrentStepIndex()
 end
 
 function Guide.Clear()
-	if FQRP.RoutePlanner then FQRP.RoutePlanner.SelectNone() end
-	if FQRP.charDB then
-		FQRP.charDB.route = {}
-		FQRP.charDB.routeStarted = false
-		FQRP.charDB.manualSteps = {}
+	if QRP.RoutePlanner then QRP.RoutePlanner.SelectNone() end
+	if QRP.charDB then
+		QRP.charDB.route = {}
+		QRP.charDB.routeStarted = false
+		QRP.charDB.manualSteps = {}
 	end
 	scrollOffset = 0
 	lastStepKey = nil
 	SetWaypoint(nil)
-	FQRP.ScheduleRecompute(0.01)
+	QRP.ScheduleRecompute(0.01)
 end
 
 local function CreateGuideFrame()
@@ -159,7 +159,7 @@ local function CreateGuideFrame()
 		insets = { left = 3, right = 3, top = 3, bottom = 3 },
 	}
 
-	local g = CreateFrame("Frame", "FQRP_RouteGuide", UIParent, "BackdropTemplate")
+	local g = CreateFrame("Frame", "QRP_RouteGuide", UIParent, "BackdropTemplate")
 	g:SetWidth(GUIDE_W)
 	g:SetHeight(120)
 	g:SetPoint("RIGHT", UIParent, "RIGHT", -50, 100)
@@ -172,8 +172,8 @@ local function CreateGuideFrame()
 	g:SetBackdropBorderColor(0.25, 0.55, 0.70, 1)
 	g:Hide()
 
-	if FQRP.db and FQRP.db.guidePos then
-		local p = FQRP.db.guidePos
+	if QRP.db and QRP.db.guidePos then
+		local p = QRP.db.guidePos
 		g:ClearAllPoints()
 		g:SetPoint(p.point or "RIGHT", UIParent, p.relPoint or "RIGHT", p.x or -50, p.y or 100)
 	end
@@ -191,7 +191,7 @@ local function CreateGuideFrame()
 
 	local title = hdr:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 	title:SetPoint("LEFT", 8, 0)
-	title:SetText("Forever Quest Route")
+	title:SetText("Quest Route")
 	g.Title = title
 
 	local closeBtn = CreateFrame("Button", nil, hdr, "UIPanelCloseButton")
@@ -206,7 +206,7 @@ local function CreateGuideFrame()
 	g.MinBtn = minBtn
 
 	local function UpdateMinBtnTexture()
-		local collapsed = FQRP.db and FQRP.db.guideCollapsed
+		local collapsed = QRP.db and QRP.db.guideCollapsed
 		if collapsed then
 			minBtn:SetNormalTexture("Interface\\Buttons\\UI-Panel-ExpandButton-Up")
 		else
@@ -216,14 +216,14 @@ local function CreateGuideFrame()
 	UpdateMinBtnTexture()
 
 	minBtn:SetScript("OnClick", function()
-		if not FQRP.db then FQRP.db = {} end
-		FQRP.db.guideCollapsed = not FQRP.db.guideCollapsed
+		if not QRP.db then QRP.db = {} end
+		QRP.db.guideCollapsed = not QRP.db.guideCollapsed
 		UpdateMinBtnTexture()
 		Guide.Refresh()
 	end)
 	minBtn:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
-		GameTooltip:SetText((FQRP.db and FQRP.db.guideCollapsed) and "Expand Route" or "Minimize Route")
+		GameTooltip:SetText((QRP.db and QRP.db.guideCollapsed) and "Expand Route" or "Minimize Route")
 		GameTooltip:Show()
 	end)
 	minBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -247,7 +247,7 @@ local function CreateGuideFrame()
 	planBtn:SetNormalTexture("Interface\\Icons\\INV_Misc_Map_01")
 	planBtn:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
 	planBtn:SetScript("OnClick", function()
-		if FQRP.PlannerWindow then FQRP.PlannerWindow.Toggle() end
+		if QRP.PlannerWindow then QRP.PlannerWindow.Toggle() end
 	end)
 	planBtn:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
@@ -277,9 +277,9 @@ local function CreateGuideFrame()
 
 	local function SaveGuidePos()
 		g:StopMovingOrSizing()
-		if FQRP.db then
+		if QRP.db then
 			local p, _, rp, x, y = g:GetPoint()
-			FQRP.db.guidePos = { point = p, relPoint = rp, x = x, y = y }
+			QRP.db.guidePos = { point = p, relPoint = rp, x = x, y = y }
 		end
 	end
 	g:SetScript("OnDragStart", function() g:StartMoving() end)
@@ -301,16 +301,20 @@ local function CreateGuideFrame()
 			if btn ~= "RightButton" or not row.stepIndex then return end
 			local list = Steps()
 			local s = list[row.stepIndex]
-			if not s or not FQRP.charDB then return end
+			if not s or not QRP.charDB then return end
 
 			if s.kind == "book" and s.bookID then
-				FQRP.charDB.skippedOptionals = FQRP.charDB.skippedOptionals or {}
-				FQRP.charDB.skippedOptionals["book:" .. tostring(s.bookID)] = true
-				FQRP.Print("Skipped book: %s", s.title or "")
+				QRP.charDB.skippedOptionals = QRP.charDB.skippedOptionals or {}
+				QRP.charDB.skippedOptionals["book:" .. tostring(s.bookID)] = true
+				QRP.Print("Skipped book: %s", s.title or "")
 			elseif s.kind == "flightPickup" and s.fpID then
-				FQRP.charDB.skippedOptionals = FQRP.charDB.skippedOptionals or {}
-				FQRP.charDB.skippedOptionals["fp:" .. tostring(s.fpID)] = true
-				FQRP.Print("Skipped flight point: %s", s.title or "")
+				QRP.charDB.skippedOptionals = QRP.charDB.skippedOptionals or {}
+				QRP.charDB.skippedOptionals["fp:" .. tostring(s.fpID)] = true
+				QRP.Print("Skipped flight point: %s", s.title or "")
+			elseif s.isOptionalChain and s.questID then
+				QRP.charDB.deselectedQuests = QRP.charDB.deselectedQuests or {}
+				QRP.charDB.deselectedQuests[s.questID] = true
+				QRP.Print("Skipped optional chain quest: %s", s.title or ("Quest #" .. s.questID))
 			else
 				local qid, qTitle
 				for k = row.stepIndex, #list do
@@ -321,14 +325,14 @@ local function CreateGuideFrame()
 					end
 				end
 				if qid then
-					FQRP.charDB.deferredQuests = FQRP.charDB.deferredQuests or {}
-					FQRP.charDB.deferredQuests[qid] = true
-					FQRP.Print("Deferred '%s' to end of route.", qTitle or ("Quest #" .. qid))
+					QRP.charDB.deferredQuests = QRP.charDB.deferredQuests or {}
+					QRP.charDB.deferredQuests[qid] = true
+					QRP.Print("Deferred '%s' to end of route.", qTitle or ("Quest #" .. qid))
 				end
 			end
 
-			if FQRP.RoutePlanner then FQRP.RoutePlanner.InvalidateCache() end
-			FQRP.ScheduleRecompute(0.01)
+			if QRP.RoutePlanner then QRP.RoutePlanner.InvalidateCache() end
+			QRP.ScheduleRecompute(0.01)
 		end)
 		row:SetScript("OnEnter", function(self)
 			if not row.stepIndex then return end
@@ -381,7 +385,7 @@ local function CreateGuideFrame()
 	end
 
 	-- Draggable Navigation Arrow (matching Forever Writs Route)
-	local a = CreateFrame("Frame", "FQRP_RouteArrow", UIParent)
+	local a = CreateFrame("Frame", "QRP_RouteArrow", UIParent)
 	a:SetSize(44, 44)
 	a:SetPoint("TOP", UIParent, "TOP", 0, -120)
 	a:SetMovable(true)
@@ -391,13 +395,13 @@ local function CreateGuideFrame()
 	a:SetScript("OnDragStart", a.StartMoving)
 	a:SetScript("OnDragStop", function(self)
 		self:StopMovingOrSizing()
-		if FQRP.db then
+		if QRP.db then
 			local p, _, rp, x, y = self:GetPoint()
-			FQRP.db.arrowPos = { point = p, relPoint = rp, x = x, y = y }
+			QRP.db.arrowPos = { point = p, relPoint = rp, x = x, y = y }
 		end
 	end)
-	if FQRP.db and FQRP.db.arrowPos then
-		local ap = FQRP.db.arrowPos
+	if QRP.db and QRP.db.arrowPos then
+		local ap = QRP.db.arrowPos
 		a:ClearAllPoints()
 		a:SetPoint(ap.point or "TOP", UIParent, ap.relPoint or "TOP", ap.x or 0, ap.y or -120)
 	end
@@ -441,7 +445,7 @@ local function CreateGuideFrame()
 			return
 		end
 
-		local dist, angle = FQRP.Travel.VectorFromPlayer(targetMap, targetX, targetY)
+		local dist, angle = QRP.Travel.VectorFromPlayer(targetMap, targetX, targetY)
 		if not dist then
 			self.Tex:SetAlpha(angle == "continent" and 0.35 or 0)
 			self.Tex:SetRotation(0)
@@ -453,7 +457,7 @@ local function CreateGuideFrame()
 		if (step.kind == "objective" or step.kind == "chainObjective") and step.questID then
 			local hasProgress = false
 			if C_QuestLog and C_QuestLog.GetQuestObjectives then
-				local objs = FQRP.SafeCall(C_QuestLog.GetQuestObjectives, step.questID)
+				local objs = QRP.SafeCall(C_QuestLog.GetQuestObjectives, step.questID)
 				if type(objs) == "table" then
 					for _, o in ipairs(objs) do
 						if (o.numFulfilled or 0) > 0 then
@@ -489,9 +493,9 @@ local function CreateGuideFrame()
 		self.Tex:SetAlpha(1)
 		self.Tex:SetRotation(angle - facing)
 
-		local spd = FQRP.Travel.PlayerGroundSpeed()
+		local spd = QRP.Travel.PlayerGroundSpeed()
 		local eta = dist / math.max(1, spd)
-		self.Text:SetText(string.format("%s\n|cff66ff99%d yd|r |cffaaaaaa(%s)|r", step.label or "Target", math.floor(dist + 0.5), FQRP.FormatTime(eta)))
+		self.Text:SetText(string.format("%s\n|cff66ff99%d yd|r |cffaaaaaa(%s)|r", step.label or "Target", math.floor(dist + 0.5), QRP.FormatTime(eta)))
 
 		if dist < NEAR_YARDS and step.kind == "road" then
 			Manual()[curIdx] = true
@@ -527,8 +531,8 @@ function Guide.Refresh()
 	end
 
 	guideFrame.Count:SetText(total > 0 and string.format("%d/%d", doneCount, total) or "0/0")
-	local spd, spdLabel = FQRP.Travel.PlayerGroundSpeed()
-	guideFrame.Summary.Eta:SetText(total > 0 and ("Route ETA: " .. FQRP.FormatTime(remSecs)) or "No route")
+	local spd, spdLabel = QRP.Travel.PlayerGroundSpeed()
+	guideFrame.Summary.Eta:SetText(total > 0 and ("Route ETA: " .. QRP.FormatTime(remSecs)) or "No route")
 	guideFrame.Summary.Speed:SetText(string.format("%s (%.1f yd/s)", spdLabel or "On foot", spd or 7.0))
 
 	if total == 0 then
@@ -539,7 +543,7 @@ function Guide.Refresh()
 	end
 
 	if arrowFrame then
-		if FQRP.db == nil or FQRP.db.showArrow ~= false then
+		if QRP.db == nil or QRP.db.showArrow ~= false then
 			arrowFrame:Show()
 		else
 			arrowFrame:Hide()
@@ -547,7 +551,7 @@ function Guide.Refresh()
 	end
 
 	-- Collapsed (minimized) mode: keep only the compact header bar visible
-	if FQRP.db and FQRP.db.guideCollapsed then
+	if QRP.db and QRP.db.guideCollapsed then
 		for r = 1, MAX_ROWS do rows[r]:Hide() end
 		if guideFrame.Summary then guideFrame.Summary:Hide() end
 		guideFrame:SetBackdropColor(0, 0, 0, 0)
@@ -589,9 +593,9 @@ function Guide.Refresh()
 
 			local text = (STEP_ICONS[s.kind] or "") .. (s.label or s.kind)
 			if (s.kind == "fly" or s.kind == "boat" or s.kind == "zeppelin" or s.kind == "road" or s.kind == "hearth" or s.kind == "teleport") and s.secs and s.secs > 0 then
-				text = text .. string.format(" |cff99bbff(~%s)|r", FQRP.FormatTime(s.secs))
+				text = text .. string.format(" |cff99bbff(~%s)|r", QRP.FormatTime(s.secs))
 			end
-			local zLabel = (s.map == 1416 and s.x and s.y) and FQRP.MapName(s.map, s.x, s.y) or s.zoneName
+			local zLabel = (s.map == 1416 and s.x and s.y) and QRP.MapName(s.map, s.x, s.y) or s.zoneName
 			if zLabel then
 				text = text .. "\n|cff888888" .. zLabel .. (s.x and s.y and string.format(" (%.1f, %.1f)", s.x, s.y) or "") .. "|r"
 			end
@@ -624,7 +628,7 @@ end
 function Guide.Show()
 	local g = CreateGuideFrame()
 	g:Show()
-	if FQRP.charDB then FQRP.charDB.guideOpen = true end
+	if QRP.charDB then QRP.charDB.guideOpen = true end
 	scrollOffset = 0
 	Guide.Refresh()
 end
@@ -632,7 +636,7 @@ end
 function Guide.Hide()
 	if guideFrame then guideFrame:Hide() end
 	if arrowFrame then arrowFrame:Hide() end
-	if FQRP.charDB then FQRP.charDB.guideOpen = false end
+	if QRP.charDB then QRP.charDB.guideOpen = false end
 	SetWaypoint(nil)
 end
 

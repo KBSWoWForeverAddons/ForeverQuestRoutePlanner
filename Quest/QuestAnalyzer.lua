@@ -1,9 +1,9 @@
--- Forever Quest Route Planner: Quest Log scanner, QuestieDB bridge,
+-- Quest Route Planner: Quest Log scanner, QuestieDB bridge,
 -- vendor-buyable objective detection, completion time estimation, and chain lookahead.
-local _, FQRP = ...
+local _, QRP = ...
 
 local QA = {}
-FQRP.QuestAnalyzer = QA
+QRP.QuestAnalyzer = QA
 
 local scanCache = nil
 local scanCacheAt = 0
@@ -20,9 +20,9 @@ local azerothMapsCache = nil
 
 -- Cache recipes the player can craft whenever a tradeskill window is opened.
 local function ScanOpenTradeSkill()
-	if not (FQRP.charDB) then return end
-	FQRP.charDB.knownRecipes = FQRP.charDB.knownRecipes or {}
-	local recipes = FQRP.charDB.knownRecipes
+	if not (QRP.charDB) then return end
+	QRP.charDB.knownRecipes = QRP.charDB.knownRecipes or {}
+	local recipes = QRP.charDB.knownRecipes
 	local changed = false
 
 	-- Modern C_TradeSkillUI API (Dragonflight/Forever 16001+)
@@ -65,21 +65,21 @@ local function ScanOpenTradeSkill()
 		end
 	end
 
-	if changed and FQRP.RoutePlanner and FQRP.RoutePlanner.InvalidateCache then
-		FQRP.RoutePlanner.InvalidateCache()
-		FQRP.ScheduleRecompute(0.15)
+	if changed and QRP.RoutePlanner and QRP.RoutePlanner.InvalidateCache then
+		QRP.RoutePlanner.InvalidateCache()
+		QRP.ScheduleRecompute(0.15)
 	end
 end
 
-FQRP.On("TRADE_SKILL_SHOW", function() FQRP.After(0.2, ScanOpenTradeSkill) end)
-FQRP.On("TRADE_SKILL_LIST_UPDATE", ScanOpenTradeSkill)
+QRP.On("TRADE_SKILL_SHOW", function() QRP.After(0.2, ScanOpenTradeSkill) end)
+QRP.On("TRADE_SKILL_LIST_UPDATE", ScanOpenTradeSkill)
 
 function QA.CanCraftItem(itemID, itemName)
 	local profHint = nil
-	if itemName and FQRP.Data and FQRP.Data.CraftableItemProfessions then
-		profHint = FQRP.Data.CraftableItemProfessions[itemName:lower()]
+	if itemName and QRP.Data and QRP.Data.CraftableItemProfessions then
+		profHint = QRP.Data.CraftableItemProfessions[itemName:lower()]
 	end
-	local recipes = FQRP.charDB and FQRP.charDB.knownRecipes
+	local recipes = QRP.charDB and QRP.charDB.knownRecipes
 	if type(recipes) == "table" then
 		if itemID and recipes[itemID] then return true, profHint end
 		if itemName and recipes[itemName:lower()] then return true, profHint end
@@ -119,7 +119,7 @@ local function GetQuestFactionTag(qo)
 	return nil
 end
 
-function FQRP.FormatFactionTag(factionTag)
+function QRP.FormatFactionTag(factionTag)
 	if factionTag == "Alliance" then
 		return " |cff4499ff(Alliance only)|r"
 	elseif factionTag == "Horde" then
@@ -146,14 +146,14 @@ local function IsForeverEligibleQuest(qid, QuestieDB, QuestieCorrections, exclud
 	end
 
 	-- Exclude Tier 0.5 (Dungeon Set 2) upgrade quests
-	if FQRP.Data and FQRP.Data.Tier05QuestIds and FQRP.Data.Tier05QuestIds[qid] then
+	if QRP.Data and QRP.Data.Tier05QuestIds and QRP.Data.Tier05QuestIds[qid] then
 		return false
 	end
-	if FQRP.Data and FQRP.Data.Tier05Keywords and QuestieDB.QueryQuestSingle then
+	if QRP.Data and QRP.Data.Tier05Keywords and QuestieDB.QueryQuestSingle then
 		local nok, qName = pcall(QuestieDB.QueryQuestSingle, qid, "name")
 		if nok and type(qName) == "string" then
 			local lower = qName:lower()
-			for _, kw in ipairs(FQRP.Data.Tier05Keywords) do
+			for _, kw in ipairs(QRP.Data.Tier05Keywords) do
 				if lower:find(kw, 1, true) then
 					return false
 				end
@@ -183,13 +183,13 @@ local function IsForeverEligibleQuest(qid, QuestieDB, QuestieCorrections, exclud
 			local ok, isRaid = pcall(QuestieDB.IsRaidQuest, qid)
 			if ok and isRaid then return false end
 		end
-		if FQRP.Data and FQRP.Data.IsDungeonQuest then
+		if QRP.Data and QRP.Data.IsDungeonQuest then
 			local zos = nil
 			if QuestieDB.QueryQuestSingle then
 				local zok, z = pcall(QuestieDB.QueryQuestSingle, qid, "zoneOrSort")
 				if zok and type(z) == "number" then zos = z end
 			end
-			if FQRP.Data.IsDungeonQuest(qid, zos) then return false end
+			if QRP.Data.IsDungeonQuest(qid, zos) then return false end
 		end
 	end
 
@@ -266,7 +266,7 @@ local function AreaToMap(areaId, ZoneDB)
 	if ZoneDB and ZoneDB.GetUiMapIdByAreaId then
 		local ok, m = pcall(ZoneDB.GetUiMapIdByAreaId, ZoneDB, areaId)
 		if ok and type(m) == "number" and m > 0 then
-			return FQRP.Travel.ZoneOf(m) or m
+			return QRP.Travel.ZoneOf(m) or m
 		end
 	end
 	return nil
@@ -284,7 +284,7 @@ local function ExtractSpawnPoints(spawns, ZoneDB, maxPerZone)
 			local n = #coords
 			local function PushCoord(c)
 				if type(c) == "table" and type(c[1]) == "number" and type(c[2]) == "number" and c[1] > 0 and c[2] > 0 then
-					local pos = FQRP.Travel.Point(mapID, c[1], c[2])
+					local pos = QRP.Travel.Point(mapID, c[1], c[2])
 					if pos then
 						pts[#pts + 1] = { map = mapID, x = c[1], y = c[2], pos = pos }
 					end
@@ -313,7 +313,7 @@ function QA.PickBestPoint(pts, nearPt)
 	if #pts == 1 or not nearPt then return pts[1] end
 	local best, bestT = pts[1], math.huge
 	for _, p in ipairs(pts) do
-		local t = FQRP.Travel.Time(nearPt, p.pos)
+		local t = QRP.Travel.Time(nearPt, p.pos)
 		if t < bestT then
 			bestT = t
 			best = p
@@ -335,7 +335,7 @@ local function IsNpcFriendlyToPlayer(npc)
 	local f = npc.friendlyToFaction
 	if type(f) == "string" and f ~= "" then
 		if f == "AH" then return true end
-		local side = FQRP.PlayerSide()
+		local side = QRP.PlayerSide()
 		if f == "A" then return side == "Alliance" end
 		if f == "H" then return side == "Horde" end
 		return false
@@ -405,7 +405,7 @@ local function LocateTurnIn(questID, qo, QuestieDB, ZoneDB, isComplete)
 			local p = pts[1]
 			return {
 				map = p.map, x = p.x, y = p.y, pos = p.pos,
-				zoneName = FQRP.MapName(p.map),
+				zoneName = QRP.MapName(p.map),
 				npcName = p.npcName or npcName,
 				npcId = p.npcId or npcId,
 				candidates = pts,
@@ -417,12 +417,12 @@ local function LocateTurnIn(questID, qo, QuestieDB, ZoneDB, isComplete)
 	if isComplete and C_QuestLog and C_QuestLog.GetNextWaypoint then
 		local ok, mapID, x, y = pcall(C_QuestLog.GetNextWaypoint, questID)
 		if ok and type(mapID) == "number" and type(x) == "number" and type(y) == "number" then
-			local rm = FQRP.Travel.ZoneOf(mapID) or mapID
+			local rm = QRP.Travel.ZoneOf(mapID) or mapID
 			local rx = math.floor(x * 1000 + 0.5) / 10
 			local ry = math.floor(y * 1000 + 0.5) / 10
-			local pos = FQRP.Travel.Point(rm, rx, ry)
+			local pos = QRP.Travel.Point(rm, rx, ry)
 			if pos then
-				return { map = rm, x = rx, y = ry, pos = pos, zoneName = FQRP.MapName(rm), exact = true }
+				return { map = rm, x = rx, y = ry, pos = pos, zoneName = QRP.MapName(rm), exact = true }
 			end
 		end
 	end
@@ -448,10 +448,10 @@ local function LocateTurnIn(questID, qo, QuestieDB, ZoneDB, isComplete)
 			end
 		end
 		if bestMap and bestX and bestY then
-			local rm = FQRP.Travel.ZoneOf(bestMap) or bestMap
-			local pos = FQRP.Travel.Point(rm, bestX, bestY)
+			local rm = QRP.Travel.ZoneOf(bestMap) or bestMap
+			local pos = QRP.Travel.Point(rm, bestX, bestY)
 			if pos then
-				return { map = rm, x = bestX, y = bestY, pos = pos, zoneName = FQRP.MapName(rm) }
+				return { map = rm, x = bestX, y = bestY, pos = pos, zoneName = QRP.MapName(rm) }
 			end
 		end
 	end
@@ -494,7 +494,7 @@ local function AnalyzeObjective(objIdx, rawObj, qo, QuestieDB, ZoneDB)
 			itemID = qObj.Id
 			local ok, item = pcall(QuestieDB.GetItem, QuestieDB, itemID)
 			if ok and type(item) == "table" then
-				itemName = item.name or FQRP.ItemName(itemID)
+				itemName = item.name or QRP.ItemName(itemID)
 				if type(item.Sources) == "table" then
 					-- Check for friendly vendors first!
 					for _, src in ipairs(item.Sources) do
@@ -615,7 +615,7 @@ local function InferRequiredCount(qo, qObj, QuestieDB)
 
 	local label = qObj and qObj.Text or ""
 	if label == "" and qObj and qObj.Type == "item" and qObj.Id then
-		label = FQRP.ItemName(qObj.Id)
+		label = QRP.ItemName(qObj.Id)
 	elseif label == "" and qObj and qObj.Type == "monster" and qObj.Id and QuestieDB and QuestieDB.GetNPC then
 		local ok, npc = pcall(QuestieDB.GetNPC, QuestieDB, qObj.Id)
 		if ok and type(npc) == "table" and npc.name then label = npc.name end
@@ -669,13 +669,13 @@ local function DetectInstanceTag(questID, info, QuestieDB, qo, header)
 			if ok and r then isRaid = true end
 		end
 	end
-	if not isDungeon and not isRaid and FQRP.Data and FQRP.Data.IsDungeonQuest then
+	if not isDungeon and not isRaid and QRP.Data and QRP.Data.IsDungeonQuest then
 		local zos = qo and qo.zoneOrSort or nil
 		if type(zos) ~= "number" and QuestieDB and QuestieDB.QueryQuestSingle then
 			local zok, z = pcall(QuestieDB.QueryQuestSingle, questID, "zoneOrSort")
 			if zok and type(z) == "number" then zos = z end
 		end
-		if FQRP.Data.IsDungeonQuest(questID, zos, header) then
+		if QRP.Data.IsDungeonQuest(questID, zos, header) then
 			isDungeon = true
 		end
 	end
@@ -734,7 +734,7 @@ function QA.ScanQuestLog(force)
 				local incompleteObjs = {}
 				local vendorReady = false
 				local totalWorkSecs = 15 -- hand-in time
-				local rawObjs = C_QuestLog.GetQuestObjectives and FQRP.SafeCall(C_QuestLog.GetQuestObjectives, qid)
+				local rawObjs = C_QuestLog.GetQuestObjectives and QRP.SafeCall(C_QuestLog.GetQuestObjectives, qid)
 
 				if not complete and type(rawObjs) == "table" and #rawObjs > 0 then
 					local allVendor = true
@@ -801,16 +801,16 @@ function QA.ScanAvailableQuests(force, includeInstances)
 	local excl
 	if includeInstances == true then
 		excl = false
-	elseif FQRP.charDB and FQRP.charDB.targetDungeon then
+	elseif QRP.charDB and QRP.charDB.targetDungeon then
 		excl = false
 	else
-		excl = (FQRP.db == nil) or (FQRP.db.excludeInstances ~= false)
+		excl = (QRP.db == nil) or (QRP.db.excludeInstances ~= false)
 	end
 
 	for qid, isAvail in pairs(AvailableQuests.__availableQuests) do
 		if isAvail and type(qid) == "number" then
-			local onQuest = C_QuestLog and C_QuestLog.IsOnQuest and FQRP.SafeCall(C_QuestLog.IsOnQuest, qid)
-			local completed = C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and FQRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, qid)
+			local onQuest = C_QuestLog and C_QuestLog.IsOnQuest and QRP.SafeCall(C_QuestLog.IsOnQuest, qid)
+			local completed = C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and QRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, qid)
 			if not onQuest and not completed and IsForeverEligibleQuest(qid, QuestieDB, QuestieCorrections, excl, false) then
 				local ok, qo = pcall(QuestieDB.GetQuest, qid)
 				if ok and type(qo) == "table" and not qo.isHidden then
@@ -840,7 +840,7 @@ function QA.ScanAvailableQuests(force, includeInstances)
 								if #objs > 0 and allVendor then vendorReady = true end
 							end
 
-							local zoneName = FQRP.MapName(starter.map)
+							local zoneName = QRP.MapName(starter.map)
 							out[#out + 1] = {
 								questID = qid,
 								title = qo.name or ("Quest #" .. tostring(qid)),
@@ -910,10 +910,10 @@ function QA.GetChainFollowUps(questID, maxDepth, excludeInstances)
 		seen[nextId] = true
 
 		-- Skip if already completed or already in quest log
-		if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and FQRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, nextId) then
+		if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and QRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, nextId) then
 			break
 		end
-		if C_QuestLog and C_QuestLog.IsOnQuest and FQRP.SafeCall(C_QuestLog.IsOnQuest, nextId) then
+		if C_QuestLog and C_QuestLog.IsOnQuest and QRP.SafeCall(C_QuestLog.IsOnQuest, nextId) then
 			break
 		end
 		if not IsForeverEligibleQuest(nextId, QuestieDB, QuestieCorrections, excludeInstances, true) then
@@ -998,6 +998,28 @@ function QA.ChainLeadsToZone(questID, targetMapID, maxDepth, excludeInstances, i
 		AddZone(tm)
 		if sm == targetMapID or tm == targetMapID then
 			entersTarget = true
+		end
+		if cq.objectives then
+			for _, obj in ipairs(cq.objectives) do
+				if obj.spawns and #obj.spawns > 0 then
+					local objZones = {}
+					local objZoneCount = 0
+					local inTarget = false
+					for _, sp in ipairs(obj.spawns) do
+						if sp.map then
+							if not objZones[sp.map] then
+								objZones[sp.map] = true
+								objZoneCount = objZoneCount + 1
+							end
+							if sp.map == targetMapID then inTarget = true end
+						end
+					end
+					if inTarget and objZoneCount <= 2 then
+						entersTarget = true
+						AddZone(targetMapID)
+					end
+				end
+			end
 		end
 	end
 
@@ -1126,7 +1148,7 @@ function QA.CollectTownPrepItems(selectedQuests, activeZones, excludeInstances)
 	local function ConsiderObjective(obj, questTitle)
 		if not (obj and obj.itemID) then return end
 		local itemID = obj.itemID
-		local itemName = obj.itemName or FQRP.ItemName(itemID)
+		local itemName = obj.itemName or QRP.ItemName(itemID)
 		if (not itemName or itemName == "") and QuestieDB and QuestieDB.GetItem then
 			local iok, item = pcall(QuestieDB.GetItem, QuestieDB, itemID)
 			if iok and type(item) == "table" and type(item.name) == "string" and item.name ~= "" then
@@ -1136,7 +1158,7 @@ function QA.CollectTownPrepItems(selectedQuests, activeZones, excludeInstances)
 		if IsNonTradeableItem(itemID) then return end
 
 		local lowerName = itemName and itemName:lower() or ""
-		local knownCraftable = FQRP.Data and FQRP.Data.CraftableItemProfessions and (FQRP.Data.CraftableItemProfessions[lowerName] ~= nil)
+		local knownCraftable = QRP.Data and QRP.Data.CraftableItemProfessions and (QRP.Data.CraftableItemProfessions[lowerName] ~= nil)
 		local canCraft = QA.CanCraftItem(itemID, itemName)
 
 		-- For non-craftable vendor items (e.g. infinite-supply vendor goods), keep the vendor step.
@@ -1215,7 +1237,7 @@ function QA.CollectTownPrepItems(selectedQuests, activeZones, excludeInstances)
 						for childId in pairs(children) do
 							if not seenQuests[childId] then
 								seenQuests[childId] = true
-								local completed = C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and FQRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, childId)
+								local completed = C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and QRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, childId)
 								if not completed and IsForeverEligibleQuest(childId, QuestieDB, QuestieCorrections, excludeInstances, true) then
 									local nok, nq = pcall(QuestieDB.GetQuest, childId)
 									if nok and type(nq) == "table" and not nq.isHidden then
@@ -1249,8 +1271,8 @@ function QA.CollectTownPrepItems(selectedQuests, activeZones, excludeInstances)
 	end
 
 	for itemID, entry in pairs(agg) do
-		local inBags = FQRP.BagCount(itemID)
-		local totalHave = FQRP.TotalItemCount and FQRP.TotalItemCount(itemID) or inBags
+		local inBags = QRP.BagCount(itemID)
+		local totalHave = QRP.TotalItemCount and QRP.TotalItemCount(itemID) or inBags
 		if inBags < entry.required then
 			if totalHave >= entry.required then
 				prepItemSet[itemID] = true
@@ -1293,10 +1315,10 @@ end
 local function IsQuestDoneOrInLog(qid, inLogSet)
 	if not qid or qid <= 0 then return true end
 	if inLogSet and inLogSet[qid] then return true end
-	if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and FQRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, qid) then
+	if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and QRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, qid) then
 		return true
 	end
-	if C_QuestLog and C_QuestLog.IsOnQuest and FQRP.SafeCall(C_QuestLog.IsOnQuest, qid) then
+	if C_QuestLog and C_QuestLog.IsOnQuest and QRP.SafeCall(C_QuestLog.IsOnQuest, qid) then
 		return true
 	end
 	return false
@@ -1343,8 +1365,8 @@ function QA.ScanDungeonQuests(dungeon, silent)
 		end
 	end
 	local otherDungeonAreaIds = {}
-	if FQRP.Data and FQRP.Data.Dungeons then
-		for _, d in ipairs(FQRP.Data.Dungeons) do
+	if QRP.Data and QRP.Data.Dungeons then
+		for _, d in ipairs(QRP.Data.Dungeons) do
 			if not targetAreaIds[d.areaId] then otherDungeonAreaIds[d.areaId] = true end
 			if type(d.areaIds) == "table" then
 				for _, id in ipairs(d.areaIds) do
@@ -1389,12 +1411,12 @@ function QA.ScanDungeonQuests(dungeon, silent)
 	end
 
 	local function IsOptionalLongPreQuest(qid, qo)
-		if FQRP.Data and FQRP.Data.OptionalPreQuestIds and FQRP.Data.OptionalPreQuestIds[qid] then
+		if QRP.Data and QRP.Data.OptionalPreQuestIds and QRP.Data.OptionalPreQuestIds[qid] then
 			return true
 		end
-		if FQRP.Data and FQRP.Data.OptionalPreQuestKeywords and qo and type(qo.name) == "string" then
+		if QRP.Data and QRP.Data.OptionalPreQuestKeywords and qo and type(qo.name) == "string" then
 			local lower = qo.name:lower()
-			for _, kw in ipairs(FQRP.Data.OptionalPreQuestKeywords) do
+			for _, kw in ipairs(QRP.Data.OptionalPreQuestKeywords) do
 				if lower:find(kw, 1, true) then
 					return true
 				end
@@ -1407,7 +1429,7 @@ function QA.ScanDungeonQuests(dungeon, silent)
 
 	local function BuildAvailableDescriptor(qid, qo, isPreQuest, isDoneByPlayer, isOptionalLong, prereqIDs)
 		local fTag = GetQuestFactionTag(qo)
-		local isOtherFaction = (fTag ~= nil and fTag ~= FQRP.PlayerSide())
+		local isOtherFaction = (fTag ~= nil and fTag ~= QRP.PlayerSide())
 		local starterPts, starterName = ResolveEntityList(qo.Starts and qo.Starts.NPC, qo.Starts and qo.Starts.GameObject, QuestieDB, ZoneDB, isOtherFaction)
 		local turnIn = LocateTurnIn(qid, qo, QuestieDB, ZoneDB, false)
 		if #starterPts == 0 and qo.Starts and type(qo.Starts.Item) == "table" and qo.Starts.Item[1] then
@@ -1457,7 +1479,7 @@ function QA.ScanDungeonQuests(dungeon, silent)
 		local pickupOnly = (not isPreQuest) or isDoneByPlayer or isOptionalLong or isOtherFaction
 		if not pickupOnly and not turnIn then return nil end
 		if not turnIn then
-			turnIn = { map = starter.map, x = starter.x, y = starter.y, pos = starter.pos, zoneName = starter.map and FQRP.MapName(starter.map) or "Other Faction" }
+			turnIn = { map = starter.map, x = starter.x, y = starter.y, pos = starter.pos, zoneName = starter.map and QRP.MapName(starter.map) or "Other Faction" }
 		end
 
 		local objs = {}
@@ -1485,7 +1507,7 @@ function QA.ScanDungeonQuests(dungeon, silent)
 			questID = qid,
 			title = qo.name or ("Quest #" .. tostring(qid)),
 			level = qo.level or 0,
-			header = starter.map and FQRP.MapName(starter.map) or (fTag or "Dungeon"),
+			header = starter.map and QRP.MapName(starter.map) or (fTag or "Dungeon"),
 			isAvailable = true,
 			isComplete = false,
 			isCompletedByPlayer = isDoneByPlayer and true or false,
@@ -1510,7 +1532,7 @@ function QA.ScanDungeonQuests(dungeon, silent)
 
 	local seenPre = {}
 	local seenPickups = {}
-	local playerSide = FQRP.PlayerSide()
+	local playerSide = QRP.PlayerSide()
 
 	-- Helper: picks the best prerequisite quest from a preQuestSingle list:
 	-- 1) An already-completed or in-log alternative (so we don't re-send you down another branch).
@@ -1520,7 +1542,7 @@ function QA.ScanDungeonQuests(dungeon, silent)
 		if type(list) ~= "table" or #list == 0 then return nil end
 		for _, sId in ipairs(list) do
 			if inLogSet[sId] then return sId end
-			if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and FQRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, sId) then
+			if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and QRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, sId) then
 				return sId
 			end
 		end
@@ -1545,7 +1567,7 @@ function QA.ScanDungeonQuests(dungeon, silent)
 		if not preId or preId <= 0 or depth > 12 or seenPre[preId] then return end
 		seenPre[preId] = true
 
-		local preDone = C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and FQRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, preId) or false
+		local preDone = C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and QRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, preId) or false
 
 		local ok, pq = pcall(QuestieDB.GetQuest, preId)
 		if not (ok and type(pq) == "table" and not pq.isHidden) then return end
@@ -1641,7 +1663,7 @@ function QA.ScanDungeonQuests(dungeon, silent)
 
 	local statZone, statDone, statElig, statLvl, statStarter = #candidateIds, 0, 0, 0, 0
 	for _, qid in ipairs(candidateIds) do
-		local completed = C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and FQRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, qid) or false
+		local completed = C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and QRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, qid) or false
 		if completed then statDone = statDone + 1 end
 		if IsForeverEligibleQuest(qid, QuestieDB, QuestieCorrections, false, true)
 			and not (dungeon.excludeQuestIds and dungeon.excludeQuestIds[qid]) then
@@ -1724,7 +1746,7 @@ end
 function QA.DiagnoseDungeon(dungeon)
 	local QuestieDB, ZoneDB, _, QuestieCorrections = GetQuestie()
 	if not QuestieDB then
-		FQRP.Print("Diag: QuestieDB not found")
+		QRP.Print("Diag: QuestieDB not found")
 		return
 	end
 	local qCount = 0
@@ -1733,11 +1755,11 @@ function QA.DiagnoseDungeon(dungeon)
 	end
 	local zIndex = GetZoneOrSortIndex(QuestieDB)
 	local cand = (zIndex and dungeon and zIndex[dungeon.areaId]) or {}
-	FQRP.Print("Diag: %s (areaId=%s) | QuestPointers=%d | zIndex[areaId]=%d",
+	QRP.Print("Diag: %s (areaId=%s) | QuestPointers=%d | zIndex[areaId]=%d",
 		tostring(dungeon and dungeon.name), tostring(dungeon and dungeon.areaId), qCount, #cand)
 
-	local pt2548 = FQRP.Travel and FQRP.Travel.Point and FQRP.Travel.Point(2548, 50, 50)
-	FQRP.Print("Diag: Travel.Point(2548, 50, 50) = %s", pt2548 and "OK" or "NIL")
+	local pt2548 = QRP.Travel and QRP.Travel.Point and QRP.Travel.Point(2548, 50, 50)
+	QRP.Print("Diag: Travel.Point(2548, 50, 50) = %s", pt2548 and "OK" or "NIL")
 
 	local testIds = (#cand > 0) and cand or { 94968, 94982 }
 	for i = 1, math.min(4, #testIds) do
@@ -1750,7 +1772,7 @@ function QA.DiagnoseDungeon(dungeon)
 		if ok and type(qo) == "table" then
 			sPts, sName = ResolveEntityList(qo.Starts and qo.Starts.NPC, qo.Starts and qo.Starts.GameObject, QuestieDB, ZoneDB, true)
 		end
-		FQRP.Print("  Q %d: ok=%s zos=%s elig=%s npc=%s pts=%d (%s)",
+		QRP.Print("  Q %d: ok=%s zos=%s elig=%s npc=%s pts=%d (%s)",
 			qid, tostring(ok), tostring(zos), tostring(elig), tostring(npcId), sPts and #sPts or 0, tostring(sName))
 	end
 end
@@ -1830,7 +1852,7 @@ function QA.BuildQuestByID(qid)
 			x = starter.x,
 			y = starter.y,
 			pos = starter.pos,
-			zoneName = FQRP.MapName(starter.map),
+			zoneName = QRP.MapName(starter.map),
 			npcName = starterName,
 		}
 	end
@@ -1860,8 +1882,8 @@ function QA.BuildQuestByID(qid)
 		if #objs > 0 and allVendor then vendorReady = true end
 	end
 
-	local zoneName = (starter and starter.map and FQRP.MapName(starter.map))
-		or (turnIn.map and FQRP.MapName(turnIn.map))
+	local zoneName = (starter and starter.map and QRP.MapName(starter.map))
+		or (turnIn.map and QRP.MapName(turnIn.map))
 		or "Quest Database"
 
 	local desc = {
@@ -1936,7 +1958,7 @@ function QA.SearchQuests(query, limit)
 		return a.name < b.name
 	end)
 
-	local playerSide = FQRP.PlayerSide()
+	local playerSide = QRP.PlayerSide()
 	local availTbl = AvailableQuests and type(AvailableQuests.__availableQuests) == "table" and AvailableQuests.__availableQuests or nil
 	local results = {}
 	local maxInspect = math.min(#raw, 80)
@@ -1958,16 +1980,16 @@ function QA.SearchQuests(query, limit)
 					if type(qo.zoneOrSort) == "number" and qo.zoneOrSort > 0 then
 						local mapID = AreaToMap(qo.zoneOrSort, ZoneDB)
 						if mapID then
-							zoneName = FQRP.MapName(mapID)
-						elseif FQRP.Data and FQRP.Data.GetDungeonByAreaId then
-							local d = FQRP.Data.GetDungeonByAreaId(qo.zoneOrSort)
+							zoneName = QRP.MapName(mapID)
+						elseif QRP.Data and QRP.Data.GetDungeonByAreaId then
+							local d = QRP.Data.GetDungeonByAreaId(qo.zoneOrSort)
 							if d and d.name then zoneName = d.name end
 						end
 					end
 					if not zoneName then zoneName = "Quest Database" end
 
-					local isInLog = (C_QuestLog and C_QuestLog.IsOnQuest and FQRP.SafeCall(C_QuestLog.IsOnQuest, qid)) and true or false
-					local isCompleted = (C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and FQRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, qid)) and true or false
+					local isInLog = (C_QuestLog and C_QuestLog.IsOnQuest and QRP.SafeCall(C_QuestLog.IsOnQuest, qid)) and true or false
+					local isCompleted = (C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and QRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, qid)) and true or false
 					local isAvailable = (availTbl and availTbl[qid] == true) and true or false
 					local isDungeon, isRaid = DetectInstanceTag(qid, nil, QuestieDB)
 

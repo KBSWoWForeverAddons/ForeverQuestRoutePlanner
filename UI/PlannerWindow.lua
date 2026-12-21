@@ -1,8 +1,8 @@
--- Forever Quest Route Planner: Main Planner Window (Quest Log selector + Planned Route view).
-local _, FQRP = ...
+-- Quest Route Planner: Main Planner Window (Quest Log selector + Planned Route view).
+local _, QRP = ...
 
 local UI = {}
-FQRP.PlannerWindow = UI
+QRP.PlannerWindow = UI
 
 local WIN_W, WIN_H = 480, 520
 local MIN_W, MIN_H = 430, 380
@@ -35,18 +35,18 @@ end
 
 local function BuildQuestRows(quests, isLogTab)
 	local rows = {}
-	local excl = FQRP.db and FQRP.db.excludeInstances
+	local excl = QRP.db and QRP.db.excludeInstances
 	local qLower = searchQuery:lower():gsub("^%s+", ""):gsub("%s+$", "")
-	local playerPt = FQRP.Travel.PlayerPoint()
+	local playerPt = QRP.Travel.PlayerPoint()
 	local shownIds = {}
 
-	if isLogTab and FQRP.charDB and FQRP.charDB.manualQuests and next(FQRP.charDB.manualQuests) and FQRP.QuestAnalyzer and FQRP.QuestAnalyzer.BuildQuestByID then
+	if isLogTab and QRP.charDB and QRP.charDB.manualQuests and next(QRP.charDB.manualQuests) and QRP.QuestAnalyzer and QRP.QuestAnalyzer.BuildQuestByID then
 		local logSet = {}
 		for _, q in ipairs(quests) do logSet[q.questID] = true end
 		local manualList = {}
-		for qid in pairs(FQRP.charDB.manualQuests) do
+		for qid in pairs(QRP.charDB.manualQuests) do
 			if not logSet[qid] then
-				local desc = FQRP.QuestAnalyzer.BuildQuestByID(qid)
+				local desc = QRP.QuestAnalyzer.BuildQuestByID(qid)
 				if desc then
 					local matchesSearch = (qLower == "")
 						or desc.title:lower():find(qLower, 1, true)
@@ -65,7 +65,7 @@ local function BuildQuestRows(quests, isLogTab)
 				rows[#rows + 1] = {
 					mode = "quest",
 					quest = mq,
-					estSecs = FQRP.RoutePlanner.EstimateQuestTime(mq, playerPt),
+					estSecs = QRP.RoutePlanner.EstimateQuestTime(mq, playerPt),
 				}
 			end
 		end
@@ -87,13 +87,13 @@ local function BuildQuestRows(quests, isLogTab)
 			rows[#rows + 1] = {
 				mode = "quest",
 				quest = q,
-				estSecs = FQRP.RoutePlanner.EstimateQuestTime(q, playerPt),
+				estSecs = QRP.RoutePlanner.EstimateQuestTime(q, playerPt),
 			}
 		end
 	end
 
-	if qLower ~= "" and FQRP.QuestAnalyzer and FQRP.QuestAnalyzer.SearchQuests then
-		local dbResults, status = FQRP.QuestAnalyzer.SearchQuests(qLower, 25)
+	if qLower ~= "" and QRP.QuestAnalyzer and QRP.QuestAnalyzer.SearchQuests then
+		local dbResults, status = QRP.QuestAnalyzer.SearchQuests(qLower, 25)
 		if status == "no_questie" then
 			rows[#rows + 1] = { mode = "notice", title = "Questie is required to search quests outside your quest log." }
 		elseif status == "loading" then
@@ -152,8 +152,8 @@ local function ClearSearch()
 end
 
 local function PauseActiveRoute()
-	if FQRP.charDB then FQRP.charDB.routeStarted = false end
-	if FQRP.RouteGuide and FQRP.RouteGuide.Hide then FQRP.RouteGuide.Hide() end
+	if QRP.charDB then QRP.charDB.routeStarted = false end
+	if QRP.RouteGuide and QRP.RouteGuide.Hide then QRP.RouteGuide.Hide() end
 end
 
 local function UpdateTabButtons()
@@ -185,19 +185,19 @@ local function EnsureRowFrame(i)
 		local q = rfData.quest
 		local qid = q.questID
 		if desiredState and q.isDbResult then
-			local ok, info = FQRP.RoutePlanner.AddManualQuest(qid)
+			local ok, info = QRP.RoutePlanner.AddManualQuest(qid)
 			if not ok then
-				FQRP.Print("Could not add \"%s\": %s", q.title or ("Quest #" .. tostring(qid)), tostring(info or "unknown error"))
+				QRP.Print("Could not add \"%s\": %s", q.title or ("Quest #" .. tostring(qid)), tostring(info or "unknown error"))
 				return false
 			end
 			PauseActiveRoute()
 			ClearSearch()
-			FQRP.ScheduleRecompute(0.01)
+			QRP.ScheduleRecompute(0.01)
 			return true
 		end
 		PauseActiveRoute()
-		FQRP.RoutePlanner.SetSelected(qid, desiredState)
-		FQRP.ScheduleRecompute(0.01)
+		QRP.RoutePlanner.SetSelected(qid, desiredState)
+		QRP.ScheduleRecompute(0.01)
 		return true
 	end
 
@@ -233,7 +233,7 @@ local function EnsureRowFrame(i)
 	rf:SetScript("OnClick", function()
 		if rf.data and rf.data.mode == "quest" then
 			local qid = rf.data.quest.questID
-			local desired = not FQRP.RoutePlanner.IsSelected(qid)
+			local desired = not QRP.RoutePlanner.IsSelected(qid)
 			local ok = ToggleQuestRow(rf.data, desired)
 			if not ok and rf.check then
 				rf.check:SetChecked(false)
@@ -311,7 +311,7 @@ local function RenderRows()
 				rf.badge:SetText("")
 			elseif data.mode == "quest" then
 				local q = data.quest
-				local selected = FQRP.RoutePlanner.IsSelected(q.questID)
+				local selected = QRP.RoutePlanner.IsSelected(q.questID)
 				rf.check:Show()
 				rf.check:SetChecked(selected)
 				rf.bg:SetColorTexture(selected and 0.10 or 0.08, selected and 0.22 or 0.09, selected and 0.16 or 0.12, 0.75)
@@ -320,7 +320,7 @@ local function RenderRows()
 				rf.title:SetPoint("RIGHT", rf, "RIGHT", -155, 6)
 
 				local lvlStr = (q.level and q.level > 0) and ("|cffaaaaaa[" .. q.level .. "]|r ") or ""
-				local fTag = (FQRP.FormatFactionTag and FQRP.FormatFactionTag(q.factionTag)) or ""
+				local fTag = (QRP.FormatFactionTag and QRP.FormatFactionTag(q.factionTag)) or ""
 				rf.title:SetText(lvlStr .. q.title .. fTag)
 
 				-- Status subtitle & badge
@@ -372,7 +372,7 @@ local function RenderRows()
 
 				rf.sub:SetText("|cffbbbbbb" .. sub .. "|r")
 				rf.badge:SetText(badge)
-				rf.rightText:SetText(data.estSecs and ("~" .. FQRP.FormatTime(data.estSecs)) or "--")
+				rf.rightText:SetText(data.estSecs and ("~" .. QRP.FormatTime(data.estSecs)) or "--")
 			elseif data.mode == "step" then
 				local s = data.step
 				rf.check:Hide()
@@ -413,10 +413,10 @@ local function RenderRows()
 
 				rf.title:SetText(string.format("%d. %s%s|r", data.index, kindColor, s.label or s.kind))
 				local coordStr = (s.x and s.y) and string.format(" (%.1f, %.1f)", s.x, s.y) or ""
-				local zLabel = (s.map == 1416 and s.x and s.y) and FQRP.MapName(s.map, s.x, s.y) or (s.zoneName or FQRP.MapName(s.map))
+				local zLabel = (s.map == 1416 and s.x and s.y) and QRP.MapName(s.map, s.x, s.y) or (s.zoneName or QRP.MapName(s.map))
 				rf.sub:SetText("|cff999999" .. zLabel .. coordStr .. "|r")
 				rf.badge:SetText("")
-				rf.rightText:SetText(string.format("%s  |cff888888[%s]|r", FQRP.FormatTime(s.secs), FQRP.FormatTime(data.cumSecs)))
+				rf.rightText:SetText(string.format("%s  |cff888888[%s]|r", QRP.FormatTime(s.secs), QRP.FormatTime(data.cumSecs)))
 			end
 		end
 	end
@@ -433,15 +433,15 @@ end
 function UI.Refresh()
 	if not (frame and frame:IsShown()) then return end
 
-	local quests = FQRP.QuestAnalyzer.ScanQuestLog()
-	local plan = FQRP.RoutePlanner.CurrentPlan()
+	local quests = QRP.QuestAnalyzer.ScanQuestLog()
+	local plan = QRP.RoutePlanner.CurrentPlan()
 
 	local speedStr = plan.speedLabel or "On foot"
 	local chainStr = (plan.chainCount and plan.chainCount > 0) and string.format(" (+%d chain)", plan.chainCount) or ""
 	local bookStr = (plan.bookCount and plan.bookCount > 0) and string.format(" (+%d books)", plan.bookCount) or ""
 	frame.summaryText:SetText(string.format(
 		"Selected: |cffffffff%d|r%s%s   |   Est. Total: |cff33ff66%s|r",
-		plan.questCount or 0, chainStr, bookStr, FQRP.FormatTime(plan.totalTime)
+		plan.questCount or 0, chainStr, bookStr, QRP.FormatTime(plan.totalTime)
 	))
 	if frame.speedText then
 		frame.speedText:SetText(string.format(
@@ -450,15 +450,15 @@ function UI.Refresh()
 		))
 	end
 
-	if frame.chkChains then frame.chkChains:SetChecked(FQRP.db == nil or FQRP.db.includeChains ~= false) end
-	if frame.chkOptChains then frame.chkOptChains:SetChecked(FQRP.db ~= nil and FQRP.db.includeOptionalChains == true) end
-	if frame.chkBooks then frame.chkBooks:SetChecked(FQRP.db == nil or FQRP.db.includeLibraryBooks ~= false) end
-	if frame.chkInstances then frame.chkInstances:SetChecked(FQRP.db == nil or FQRP.db.excludeInstances ~= false) end
-	if frame.chkTownPrep then frame.chkTownPrep:SetChecked(FQRP.db == nil or FQRP.db.includeTownPrep ~= false) end
+	if frame.chkChains then frame.chkChains:SetChecked(QRP.db == nil or QRP.db.includeChains ~= false) end
+	if frame.chkOptChains then frame.chkOptChains:SetChecked(QRP.db ~= nil and QRP.db.includeOptionalChains == true) end
+	if frame.chkBooks then frame.chkBooks:SetChecked(QRP.db == nil or QRP.db.includeLibraryBooks ~= false) end
+	if frame.chkInstances then frame.chkInstances:SetChecked(QRP.db == nil or QRP.db.excludeInstances ~= false) end
+	if frame.chkTownPrep then frame.chkTownPrep:SetChecked(QRP.db == nil or QRP.db.includeTownPrep ~= false) end
 	if frame.btnZone then
-		local tz = FQRP.charDB and FQRP.charDB.targetZone
+		local tz = QRP.charDB and QRP.charDB.targetZone
 		if tz then
-			frame.btnZone:SetText("Zone: " .. FQRP.MapName(tz))
+			frame.btnZone:SetText("Zone: " .. QRP.MapName(tz))
 		else
 			frame.btnZone:SetText("Zone Plan...")
 		end
@@ -466,8 +466,8 @@ function UI.Refresh()
 		frame.btnZone:SetWidth(math.max(130, math.min(200, zw)))
 	end
 	if frame.btnDungeon then
-		local td = FQRP.charDB and FQRP.charDB.targetDungeon
-		local dEntry = td and FQRP.Data and FQRP.Data.GetDungeonByAreaId and FQRP.Data.GetDungeonByAreaId(td)
+		local td = QRP.charDB and QRP.charDB.targetDungeon
+		local dEntry = td and QRP.Data and QRP.Data.GetDungeonByAreaId and QRP.Data.GetDungeonByAreaId(td)
 		if dEntry then
 			frame.btnDungeon:SetText("Dungeon: " .. dEntry.name)
 		else
@@ -481,7 +481,7 @@ function UI.Refresh()
 	if activeTab == "quests" then
 		currentRows = BuildQuestRows(quests, true)
 	elseif activeTab == "avail" then
-		local avail = FQRP.QuestAnalyzer.ScanAvailableQuests and FQRP.QuestAnalyzer.ScanAvailableQuests() or {}
+		local avail = QRP.QuestAnalyzer.ScanAvailableQuests and QRP.QuestAnalyzer.ScanAvailableQuests() or {}
 		currentRows = BuildQuestRows(avail, false)
 	else
 		currentRows = BuildRouteRows(plan)
@@ -497,12 +497,12 @@ local function ToggleZoneMenu(anchor)
 	end
 
 	if not zoneMenuFrame then
-		local mf = CreateFrame("Frame", "FQRP_ZoneMenuFrame", UIParent, "BackdropTemplate")
+		local mf = CreateFrame("Frame", "QRP_ZoneMenuFrame", UIParent, "BackdropTemplate")
 		mf:SetFrameStrata("DIALOG")
 		mf:EnableMouse(true)
 		mf:SetClampedToScreen(true)
 		CreateBackdrop(mf, 0.97)
-		table.insert(UISpecialFrames, "FQRP_ZoneMenuFrame")
+		table.insert(UISpecialFrames, "QRP_ZoneMenuFrame")
 		mf.buttons = {}
 		mf.headers = {}
 		zoneMenuFrame = mf
@@ -512,7 +512,7 @@ local function ToggleZoneMenu(anchor)
 	for _, b in ipairs(mf.buttons) do b:Hide() end
 	for _, h in ipairs(mf.headers) do h:Hide() end
 
-	local continents = (FQRP.Data and FQRP.Data.GetContinentZones and FQRP.Data.GetContinentZones()) or {}
+	local continents = (QRP.Data and QRP.Data.GetContinentZones and QRP.Data.GetContinentZones()) or {}
 	local colW = 168
 	local btnH = 19
 	local maxRows = 0
@@ -555,12 +555,12 @@ local function ToggleZoneMenu(anchor)
 			btn:SetSize(colW - 6, btnH)
 			btn:ClearAllPoints()
 			btn:SetPoint("TOPLEFT", mf, "TOPLEFT", xOff, -28 - (zIdx - 1) * btnH)
-			local isTarget = (FQRP.charDB and FQRP.charDB.targetZone == z.mapID)
+			local isTarget = (QRP.charDB and QRP.charDB.targetZone == z.mapID)
 			btn.text:SetText((isTarget and "|cff33ff66" or "|cffffffff") .. z.name .. "|r")
 			btn:SetScript("OnClick", function()
 				mf:Hide()
 				PauseActiveRoute()
-				FQRP.RoutePlanner.PlanForZone(z.mapID)
+				QRP.RoutePlanner.PlanForZone(z.mapID)
 				activeTab = "route"
 				scrollOffset = 0
 				UI.Refresh()
@@ -577,8 +577,8 @@ local function ToggleZoneMenu(anchor)
 		cb:SetText("Clear Zone")
 		cb:SetScript("OnClick", function()
 			mf:Hide()
-			FQRP.RoutePlanner.SelectNone()
-			FQRP.ScheduleRecompute(0.01)
+			QRP.RoutePlanner.SelectNone()
+			QRP.ScheduleRecompute(0.01)
 		end)
 		mf.clearBtn = cb
 	end
@@ -602,12 +602,12 @@ local function ToggleDungeonMenu(anchor)
 	end
 
 	if not dungeonMenuFrame then
-		local mf = CreateFrame("Frame", "FQRP_DungeonMenuFrame", UIParent, "BackdropTemplate")
+		local mf = CreateFrame("Frame", "QRP_DungeonMenuFrame", UIParent, "BackdropTemplate")
 		mf:SetFrameStrata("DIALOG")
 		mf:EnableMouse(true)
 		mf:SetClampedToScreen(true)
 		CreateBackdrop(mf, 0.97)
-		table.insert(UISpecialFrames, "FQRP_DungeonMenuFrame")
+		table.insert(UISpecialFrames, "QRP_DungeonMenuFrame")
 		mf.buttons = {}
 		dungeonMenuFrame = mf
 	end
@@ -615,7 +615,7 @@ local function ToggleDungeonMenu(anchor)
 	local mf = dungeonMenuFrame
 	for _, b in ipairs(mf.buttons) do b:Hide() end
 
-	local dungeons = (FQRP.Data and FQRP.Data.GetDungeons and FQRP.Data.GetDungeons()) or {}
+	local dungeons = (QRP.Data and QRP.Data.GetDungeons and QRP.Data.GetDungeons()) or {}
 	local btnW = 290
 	local btnH = 19
 	local totalW = btnW + 20
@@ -643,7 +643,7 @@ local function ToggleDungeonMenu(anchor)
 		btn:SetSize(btnW, btnH)
 		btn:ClearAllPoints()
 		btn:SetPoint("TOPLEFT", mf, "TOPLEFT", 10, -28 - (i - 1) * btnH)
-		local isTarget = (FQRP.charDB and FQRP.charDB.targetDungeon == (d.key or d.areaId))
+		local isTarget = (QRP.charDB and QRP.charDB.targetDungeon == (d.key or d.areaId))
 		local lvlStr = string.format("|cffaaaaaa[%d-%d]|r ", d.minLevel or 1, d.maxLevel or 60)
 		local fTag = ""
 		if d.side == "A" then
@@ -655,7 +655,7 @@ local function ToggleDungeonMenu(anchor)
 		btn:SetScript("OnClick", function()
 			mf:Hide()
 			PauseActiveRoute()
-			FQRP.RoutePlanner.PlanForDungeon(d)
+			QRP.RoutePlanner.PlanForDungeon(d)
 			activeTab = "route"
 			scrollOffset = 0
 			UI.Refresh()
@@ -670,8 +670,8 @@ local function ToggleDungeonMenu(anchor)
 		cb:SetText("Clear Dungeon")
 		cb:SetScript("OnClick", function()
 			mf:Hide()
-			FQRP.RoutePlanner.SelectNone()
-			FQRP.ScheduleRecompute(0.01)
+			QRP.RoutePlanner.SelectNone()
+			QRP.ScheduleRecompute(0.01)
 		end)
 		mf.clearBtn = cb
 	end
@@ -690,9 +690,9 @@ end
 local function CreatePlannerFrame()
 	if frame then return frame end
 
-	local f = CreateFrame("Frame", "FQRP_PlannerFrame", UIParent, "BackdropTemplate")
-	local initW = (FQRP.db and FQRP.db.plannerSize and FQRP.db.plannerSize.w) or WIN_W
-	local initH = (FQRP.db and FQRP.db.plannerSize and FQRP.db.plannerSize.h) or WIN_H
+	local f = CreateFrame("Frame", "QRP_PlannerFrame", UIParent, "BackdropTemplate")
+	local initW = (QRP.db and QRP.db.plannerSize and QRP.db.plannerSize.w) or WIN_W
+	local initH = (QRP.db and QRP.db.plannerSize and QRP.db.plannerSize.h) or WIN_H
 	f:SetSize(initW, initH)
 	f:SetPoint("CENTER")
 	f:SetFrameStrata("HIGH")
@@ -708,10 +708,10 @@ local function CreatePlannerFrame()
 	f:RegisterForDrag("LeftButton")
 	f:SetClampedToScreen(true)
 	CreateBackdrop(f, 0.95)
-	table.insert(UISpecialFrames, "FQRP_PlannerFrame")
+	table.insert(UISpecialFrames, "QRP_PlannerFrame")
 
-	if FQRP.db and FQRP.db.plannerPos then
-		local p = FQRP.db.plannerPos
+	if QRP.db and QRP.db.plannerPos then
+		local p = QRP.db.plannerPos
 		f:ClearAllPoints()
 		f:SetPoint(p.point or "CENTER", UIParent, p.relPoint or "CENTER", p.x or 0, p.y or 0)
 	end
@@ -719,16 +719,16 @@ local function CreatePlannerFrame()
 	f:SetScript("OnDragStart", function(self) self:StartMoving() end)
 	f:SetScript("OnDragStop", function(self)
 		self:StopMovingOrSizing()
-		if FQRP.db then
+		if QRP.db then
 			local pt, _, relPt, x, y = self:GetPoint()
-			FQRP.db.plannerPos = { point = pt, relPoint = relPt, x = x, y = y }
+			QRP.db.plannerPos = { point = pt, relPoint = relPt, x = x, y = y }
 		end
 	end)
 
 	-- Title & Close
 	local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
 	title:SetPoint("TOPLEFT", 14, -12)
-	title:SetText("|cff33ccffForever Quest Route Planner|r")
+	title:SetText("|cff33ccffQuest Route Planner|r")
 
 	local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
 	close:SetPoint("TOPRIGHT", -4, -4)
@@ -809,8 +809,8 @@ local function CreatePlannerFrame()
 	btnGuide:SetPoint("TOPRIGHT", -14, -102)
 	btnGuide:SetText("Start Route")
 	btnGuide:SetScript("OnClick", function()
-		if FQRP.charDB then FQRP.charDB.routeStarted = true end
-		if FQRP.RouteGuide then FQRP.RouteGuide.Show() end
+		if QRP.charDB then QRP.charDB.routeStarted = true end
+		if QRP.RouteGuide then QRP.RouteGuide.Show() end
 		f:Hide()
 	end)
 
@@ -861,8 +861,8 @@ local function CreatePlannerFrame()
 	btnAll:SetText("All")
 	btnAll:SetScript("OnClick", function()
 		PauseActiveRoute()
-		FQRP.RoutePlanner.SelectAll()
-		FQRP.ScheduleRecompute(0.01)
+		QRP.RoutePlanner.SelectAll()
+		QRP.ScheduleRecompute(0.01)
 	end)
 
 	local btnNone = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
@@ -871,8 +871,8 @@ local function CreatePlannerFrame()
 	btnNone:SetText("None")
 	btnNone:SetScript("OnClick", function()
 		PauseActiveRoute()
-		FQRP.RoutePlanner.SelectNone()
-		FQRP.ScheduleRecompute(0.01)
+		QRP.RoutePlanner.SelectNone()
+		QRP.ScheduleRecompute(0.01)
 	end)
 
 	local btnReady = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
@@ -881,8 +881,8 @@ local function CreatePlannerFrame()
 	btnReady:SetText("Ready / Vendor")
 	btnReady:SetScript("OnClick", function()
 		PauseActiveRoute()
-		FQRP.RoutePlanner.SelectReady()
-		FQRP.ScheduleRecompute(0.01)
+		QRP.RoutePlanner.SelectReady()
+		QRP.ScheduleRecompute(0.01)
 	end)
 
 	-- Options row
@@ -890,9 +890,9 @@ local function CreatePlannerFrame()
 	chkChains:SetSize(22, 22)
 	chkChains:SetPoint("TOPLEFT", 12, -162)
 	chkChains:SetScript("OnClick", function(self)
-		if FQRP.db then FQRP.db.includeChains = self:GetChecked() and true or false end
-		FQRP.RoutePlanner.InvalidateCache()
-		FQRP.ScheduleRecompute(0.01)
+		if QRP.db then QRP.db.includeChains = self:GetChecked() and true or false end
+		QRP.RoutePlanner.InvalidateCache()
+		QRP.ScheduleRecompute(0.01)
 	end)
 	local lblChains = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	lblChains:SetPoint("LEFT", chkChains, "RIGHT", 2, 0)
@@ -903,9 +903,9 @@ local function CreatePlannerFrame()
 	chkBooks:SetSize(22, 22)
 	chkBooks:SetPoint("LEFT", lblChains, "RIGHT", 8, 0)
 	chkBooks:SetScript("OnClick", function(self)
-		if FQRP.db then FQRP.db.includeLibraryBooks = self:GetChecked() and true or false end
-		FQRP.RoutePlanner.InvalidateCache()
-		FQRP.ScheduleRecompute(0.01)
+		if QRP.db then QRP.db.includeLibraryBooks = self:GetChecked() and true or false end
+		QRP.RoutePlanner.InvalidateCache()
+		QRP.ScheduleRecompute(0.01)
 	end)
 	local lblBooks = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	lblBooks:SetPoint("LEFT", chkBooks, "RIGHT", 2, 0)
@@ -916,9 +916,9 @@ local function CreatePlannerFrame()
 	chkInst:SetSize(22, 22)
 	chkInst:SetPoint("LEFT", lblBooks, "RIGHT", 8, 0)
 	chkInst:SetScript("OnClick", function(self)
-		if FQRP.db then FQRP.db.excludeInstances = self:GetChecked() and true or false end
-		FQRP.RoutePlanner.InvalidateCache()
-		FQRP.ScheduleRecompute(0.01)
+		if QRP.db then QRP.db.excludeInstances = self:GetChecked() and true or false end
+		QRP.RoutePlanner.InvalidateCache()
+		QRP.ScheduleRecompute(0.01)
 	end)
 	local lblInst = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	lblInst:SetPoint("LEFT", chkInst, "RIGHT", 2, 0)
@@ -929,9 +929,9 @@ local function CreatePlannerFrame()
 	chkPrep:SetSize(22, 22)
 	chkPrep:SetPoint("LEFT", lblInst, "RIGHT", 8, 0)
 	chkPrep:SetScript("OnClick", function(self)
-		if FQRP.db then FQRP.db.includeTownPrep = self:GetChecked() and true or false end
-		FQRP.RoutePlanner.InvalidateCache()
-		FQRP.ScheduleRecompute(0.01)
+		if QRP.db then QRP.db.includeTownPrep = self:GetChecked() and true or false end
+		QRP.RoutePlanner.InvalidateCache()
+		QRP.ScheduleRecompute(0.01)
 	end)
 	local lblPrep = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	lblPrep:SetPoint("LEFT", chkPrep, "RIGHT", 2, 0)
@@ -943,13 +943,13 @@ local function CreatePlannerFrame()
 	chkOptChains:SetSize(22, 22)
 	chkOptChains:SetPoint("TOPLEFT", 12, -184)
 	chkOptChains:SetScript("OnClick", function(self)
-		if FQRP.db then FQRP.db.includeOptionalChains = self:GetChecked() and true or false end
-		if FQRP.charDB and FQRP.charDB.targetZone and FQRP.RoutePlanner and FQRP.RoutePlanner.PlanForZone then
-			FQRP.RoutePlanner.PlanForZone(FQRP.charDB.targetZone)
+		if QRP.db then QRP.db.includeOptionalChains = self:GetChecked() and true or false end
+		if QRP.charDB and QRP.charDB.targetZone and QRP.RoutePlanner and QRP.RoutePlanner.PlanForZone then
+			QRP.RoutePlanner.PlanForZone(QRP.charDB.targetZone)
 			UI.Refresh()
 		else
-			FQRP.RoutePlanner.InvalidateCache()
-			FQRP.ScheduleRecompute(0.01)
+			QRP.RoutePlanner.InvalidateCache()
+			QRP.ScheduleRecompute(0.01)
 		end
 	end)
 	local lblOptChains = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -992,8 +992,8 @@ local function CreatePlannerFrame()
 	end)
 	grip:SetScript("OnMouseUp", function()
 		f:StopMovingOrSizing()
-		if FQRP.db then
-			FQRP.db.plannerSize = { w = math.floor(f:GetWidth() + 0.5), h = math.floor(f:GetHeight() + 0.5) }
+		if QRP.db then
+			QRP.db.plannerSize = { w = math.floor(f:GetWidth() + 0.5), h = math.floor(f:GetHeight() + 0.5) }
 		end
 		RenderRows()
 	end)

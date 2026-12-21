@@ -1,8 +1,8 @@
--- Forever Quest Route Planner: Travel graph, speed detection, and shortest-path engine.
-local _, FQRP = ...
+-- Quest Route Planner: Travel graph, speed detection, and shortest-path engine.
+local _, QRP = ...
 
 local Travel = {}
-FQRP.Travel = Travel
+QRP.Travel = Travel
 
 local BASE_RUN_SPEED = 7.0     -- yards/s (unmounted base run speed in Classic)
 local FLY_SPEED = 20.5         -- effective straight-line yards/s
@@ -72,10 +72,10 @@ local function GetTalentRankByName(pattern)
 end
 
 local function SampleMountedSpeed()
-	if FQRP.SafeCall(UnitOnTaxi, "player") then return end
-	if FQRP.SafeCall(IsFlying) then return end
-	if FQRP.SafeCall(IsSwimming) then return end
-	if not FQRP.SafeCall(IsMounted) then return end
+	if QRP.SafeCall(UnitOnTaxi, "player") then return end
+	if QRP.SafeCall(IsFlying) then return end
+	if QRP.SafeCall(IsSwimming) then return end
+	if not QRP.SafeCall(IsMounted) then return end
 	if GetUnitSpeed then
 		local okS, _, run = pcall(GetUnitSpeed, "player")
 		if okS and type(run) == "number" and not (issecretvalue and issecretvalue(run)) and run >= 9.0 and run <= 18.0 then
@@ -287,22 +287,22 @@ local function CheckSpeedChange()
 	local spd = Travel.PlayerGroundSpeed(true)
 	if builtRideSpeed and builtRideSpeed ~= spd then
 		Travel.Reset()
-		if FQRP.RoutePlanner and FQRP.RoutePlanner.InvalidateCache then
-			FQRP.RoutePlanner.InvalidateCache()
+		if QRP.RoutePlanner and QRP.RoutePlanner.InvalidateCache then
+			QRP.RoutePlanner.InvalidateCache()
 		end
-		FQRP.ScheduleRecompute(0.1)
+		QRP.ScheduleRecompute(0.1)
 	end
 end
 
-FQRP.On("PLAYER_MOUNT_DISPLAY_CHANGED", function()
+QRP.On("PLAYER_MOUNT_DISPLAY_CHANGED", function()
 	CheckSpeedChange()
-	FQRP.After(0.15, CheckSpeedChange)
+	QRP.After(0.15, CheckSpeedChange)
 end)
-FQRP.On("SPELLS_CHANGED", CheckSpeedChange)
-FQRP.On("SKILL_LINES_CHANGED", CheckSpeedChange)
-FQRP.On("LEARNED_SPELL_IN_TAB", CheckSpeedChange)
-FQRP.On("CHARACTER_POINTS_CHANGED", CheckSpeedChange)
-FQRP.On("PLAYER_TALENT_UPDATE", CheckSpeedChange)
+QRP.On("SPELLS_CHANGED", CheckSpeedChange)
+QRP.On("SKILL_LINES_CHANGED", CheckSpeedChange)
+QRP.On("LEARNED_SPELL_IN_TAB", CheckSpeedChange)
+QRP.On("CHARACTER_POINTS_CHANGED", CheckSpeedChange)
+QRP.On("PLAYER_TALENT_UPDATE", CheckSpeedChange)
 
 local function SideMatches(entrySide, playerSide)
 	local tag = (playerSide == "Horde") and "H" or "A"
@@ -321,16 +321,16 @@ function Travel.SetTempKnownFlights(set)
 end
 
 local function IsFlightKnown(fpID)
-	if FQRP.db and FQRP.db.assumeAllFlights then return true end
+	if QRP.db and QRP.db.assumeAllFlights then return true end
 	if tempKnownFlights and tempKnownFlights[fpID] then return true end
-	local known = FQRP.charDB and FQRP.charDB.knownFlightNodes
+	local known = QRP.charDB and QRP.charDB.knownFlightNodes
 	return type(known) == "table" and known[fpID] == true
 end
 
 function Travel.UnknownFactionFlights()
 	local out = {}
-	local side = FQRP.PlayerSide()
-	for fpID, fp in pairs((FQRP.Data and FQRP.Data.FlightNodes) or {}) do
+	local side = QRP.PlayerSide()
+	for fpID, fp in pairs((QRP.Data and QRP.Data.FlightNodes) or {}) do
 		if SideMatches(fp.side, side) and not IsFlightKnown(fpID) then
 			local pt = Travel.Point(fp.map, fp.x, fp.y)
 			if pt then
@@ -349,24 +349,24 @@ function Travel.UnknownFactionFlights()
 end
 
 local function ScanTaxiMap()
-	if not (NumTaxiNodes and TaxiNodeName and TaxiNodeGetType and FQRP.charDB) then return end
-	local num = FQRP.SafeCall(NumTaxiNodes) or 0
+	if not (NumTaxiNodes and TaxiNodeName and TaxiNodeGetType and QRP.charDB) then return end
+	local num = QRP.SafeCall(NumTaxiNodes) or 0
 	if num <= 0 then return end
 
-	FQRP.charDB.knownFlightNodes = FQRP.charDB.knownFlightNodes or {}
-	local known = FQRP.charDB.knownFlightNodes
-	local side = FQRP.PlayerSide()
+	QRP.charDB.knownFlightNodes = QRP.charDB.knownFlightNodes or {}
+	local known = QRP.charDB.knownFlightNodes
+	local side = QRP.PlayerSide()
 	local playerPt = Travel.PlayerPoint()
 	local curInst = playerPt and playerPt.inst
 	local seenHere = {}
 
 	for i = 1, num do
-		local nType = FQRP.SafeCall(TaxiNodeGetType, i)
+		local nType = QRP.SafeCall(TaxiNodeGetType, i)
 		if nType == "CURRENT" or nType == "REACHABLE" then
-			local tName = FQRP.SafeCall(TaxiNodeName, i)
+			local tName = QRP.SafeCall(TaxiNodeName, i)
 			if type(tName) == "string" and tName ~= "" then
 				local shortTaxi = (tName:match("^([^,]+)") or tName):lower():gsub("^%s+", ""):gsub("%s+$", "")
-				for fpID, fp in pairs((FQRP.Data and FQRP.Data.FlightNodes) or {}) do
+				for fpID, fp in pairs((QRP.Data and QRP.Data.FlightNodes) or {}) do
 					if SideMatches(fp.side, side) and fp.name then
 						local shortFp = (fp.name:match("^([^,]+)") or fp.name):lower():gsub("^%s+", ""):gsub("%s+$", "")
 						if shortTaxi == shortFp then
@@ -379,7 +379,7 @@ local function ScanTaxiMap()
 	end
 
 	local changed = false
-	for fpID, fp in pairs((FQRP.Data and FQRP.Data.FlightNodes) or {}) do
+	for fpID, fp in pairs((QRP.Data and QRP.Data.FlightNodes) or {}) do
 		local fpPt = Travel.Point(fp.map, fp.x, fp.y)
 		if fpPt and (not curInst or fpPt.inst == curInst) then
 			local shouldKnow = seenHere[fpID] == true
@@ -390,23 +390,122 @@ local function ScanTaxiMap()
 		end
 	end
 
-	if changed or not FQRP.charDB.flightSyncV2 then
-		FQRP.charDB.flightSyncV2 = true
+	if changed or not QRP.charDB.flightSyncV2 then
+		QRP.charDB.flightSyncV2 = true
 		local total = 0
 		for _ in pairs(known) do total = total + 1 end
 		Travel.Reset()
-		if FQRP.RoutePlanner and FQRP.RoutePlanner.InvalidateCache then
-			FQRP.RoutePlanner.InvalidateCache()
+		if QRP.RoutePlanner and QRP.RoutePlanner.InvalidateCache then
+			QRP.RoutePlanner.InvalidateCache()
 		end
-		FQRP.ScheduleRecompute(0.1)
-		FQRP.Print("Synced known flight paths (%d total known).", total)
+		QRP.ScheduleRecompute(0.1)
+		QRP.Print("Synced known flight paths (%d total known).", total)
 	end
 end
 
-FQRP.On("TAXIMAP_OPENED", ScanTaxiMap)
+QRP.On("TAXIMAP_OPENED", ScanTaxiMap)
+
+--------------------------------------------------------------------------------
+-- Live Flight Tracking (reroute immediately from destination on takeoff)
+--------------------------------------------------------------------------------
+local activeFlight = nil
+
+local function FindFlightNodeByTaxiName(tName)
+	if type(tName) ~= "string" or tName == "" then return nil, nil end
+	local shortTaxi = (tName:match("^([^,]+)") or tName):lower():gsub("^%s+", ""):gsub("%s+$", "")
+	local side = QRP.PlayerSide()
+	local subID, subFp = nil, nil
+	for fpID, fp in pairs((QRP.Data and QRP.Data.FlightNodes) or {}) do
+		if SideMatches(fp.side, side) and fp.name then
+			local shortFp = (fp.name:match("^([^,]+)") or fp.name):lower():gsub("^%s+", ""):gsub("%s+$", "")
+			if shortTaxi == shortFp then
+				return fpID, fp
+			end
+			if not subID and (shortTaxi:find(shortFp, 1, true) or shortFp:find(shortTaxi, 1, true)) then
+				subID, subFp = fpID, fp
+			end
+		end
+	end
+	return subID, subFp
+end
+
+function Travel.ActiveFlight()
+	if not activeFlight then return nil end
+	local onTaxi = (QRP.SafeCall(UnitOnTaxi, "player") == true)
+	if onTaxi then
+		activeFlight.confirmed = true
+		return activeFlight
+	end
+	local now = GetTime and GetTime() or 0
+	if not activeFlight.confirmed and (now - (activeFlight.startedAt or 0)) < 2.0 then
+		return activeFlight
+	end
+	activeFlight = nil
+	return nil
+end
+
+function Travel.SetActiveFlight(dest)
+	activeFlight = dest
+end
+
+local function OnTakeTaxiNode(slot)
+	local tName = QRP.SafeCall(TaxiNodeName, slot)
+	local fpID, fp = FindFlightNodeByTaxiName(tName)
+	if not (fpID and fp) then return end
+	local pt = Travel.Point(fp.map, fp.x, fp.y)
+	if not pt then return end
+	local flight = {
+		fpID = fpID,
+		name = fp.name,
+		map = fp.map,
+		x = fp.x,
+		y = fp.y,
+		pos = pt,
+		startedAt = GetTime and GetTime() or 0,
+		confirmed = false,
+	}
+	activeFlight = flight
+	if QRP.RoutePlanner and QRP.RoutePlanner.InvalidateCache then
+		QRP.RoutePlanner.InvalidateCache()
+	end
+	QRP.ScheduleRecompute(0.1)
+	QRP.After(2.0, function()
+		if activeFlight == flight and not flight.confirmed and not (QRP.SafeCall(UnitOnTaxi, "player") == true) then
+			activeFlight = nil
+			if QRP.RoutePlanner and QRP.RoutePlanner.InvalidateCache then
+				QRP.RoutePlanner.InvalidateCache()
+			end
+			QRP.ScheduleRecompute(0.05)
+		end
+	end)
+end
+
+if hooksecurefunc and TakeTaxiNode then
+	hooksecurefunc("TakeTaxiNode", OnTakeTaxiNode)
+end
+
+QRP.On("PLAYER_CONTROL_LOST", function()
+	if activeFlight and (QRP.SafeCall(UnitOnTaxi, "player") == true) then
+		activeFlight.confirmed = true
+		if QRP.RoutePlanner and QRP.RoutePlanner.InvalidateCache then
+			QRP.RoutePlanner.InvalidateCache()
+		end
+		QRP.ScheduleRecompute(0.05)
+	end
+end)
+
+QRP.On("PLAYER_CONTROL_GAINED", function()
+	if activeFlight and not (QRP.SafeCall(UnitOnTaxi, "player") == true) then
+		activeFlight = nil
+		if QRP.RoutePlanner and QRP.RoutePlanner.InvalidateCache then
+			QRP.RoutePlanner.InvalidateCache()
+		end
+		QRP.ScheduleRecompute(0.1)
+	end
+end)
 
 local function BuildGraph()
-	local side = FQRP.PlayerSide()
+	local side = QRP.PlayerSide()
 	local rideSpeed = Travel.PlayerGroundSpeed()
 	if graphNodes and builtSide == side and builtRideSpeed == rideSpeed then
 		return graphNodes, graphByZone
@@ -417,7 +516,7 @@ local function BuildGraph()
 
 	local nodes = {}
 	local byZone = {}
-	local hostile = (FQRP.Data and FQRP.Data.HostileCapitals and FQRP.Data.HostileCapitals[side]) or {}
+	local hostile = (QRP.Data and QRP.Data.HostileCapitals and QRP.Data.HostileCapitals[side]) or {}
 
 	local function AddNode(n)
 		local idx = #nodes + 1
@@ -436,7 +535,7 @@ local function BuildGraph()
 	end
 
 	local flightNodes = {}
-	for fpID, fp in pairs((FQRP.Data and FQRP.Data.FlightNodes) or {}) do
+	for fpID, fp in pairs((QRP.Data and QRP.Data.FlightNodes) or {}) do
 		if SideMatches(fp.side, side) and IsFlightKnown(fpID) then
 			local pt = Travel.Point(fp.map, fp.x, fp.y)
 			if pt then
@@ -468,7 +567,7 @@ local function BuildGraph()
 		end
 	end
 
-	for _, ship in ipairs((FQRP.Data and FQRP.Data.Ships) or {}) do
+	for _, ship in ipairs((QRP.Data and QRP.Data.Ships) or {}) do
 		if SideMatches(ship.side, side) then
 			local pFrom = Travel.Point(ship.fromMap, ship.fx, ship.fy)
 			local pTo = Travel.Point(ship.toMap, ship.tx, ship.ty)
@@ -485,7 +584,7 @@ local function BuildGraph()
 				})
 				local nb = AddNode({
 					kind = "landing",
-					name = FQRP.MapName(ship.toMap),
+					name = QRP.MapName(ship.toMap),
 					map = ship.toMap,
 					x = ship.tx,
 					y = ship.ty,
@@ -498,13 +597,13 @@ local function BuildGraph()
 		end
 	end
 
-	for _, rc in ipairs((FQRP.Data and FQRP.Data.RoadCrossings) or {}) do
+	for _, rc in ipairs((QRP.Data and QRP.Data.RoadCrossings) or {}) do
 		local pa = Travel.Point(rc[1], rc[2], rc[3])
 		local pb = Travel.Point(rc[4], rc[5], rc[6])
 		if pa and pb then
 			local na = AddNode({
 				kind = "road",
-				name = FQRP.MapName(rc[4]),
+				name = QRP.MapName(rc[4]),
 				map = rc[1],
 				x = rc[2],
 				y = rc[3],
@@ -514,7 +613,7 @@ local function BuildGraph()
 			})
 			local nb = AddNode({
 				kind = "road",
-				name = FQRP.MapName(rc[1]),
+				name = QRP.MapName(rc[1]),
 				map = rc[4],
 				x = rc[5],
 				y = rc[6],
@@ -526,8 +625,8 @@ local function BuildGraph()
 			local penB = hostile[rc[1]] and HOSTILE_PENALTY or 0
 			local extra = rc[7] or 0
 			local guardPen = (rc[8] and ((rc[8] == "A" and side == "Alliance") or (rc[8] == "H" and side == "Horde"))) and 120 or 0
-			AddEdge(na, nb, CROSSING_COST + extra + guardPen + penA, "road", "Cross into " .. FQRP.MapName(rc[4]))
-			AddEdge(nb, na, CROSSING_COST + extra + guardPen + penB, "road", "Cross into " .. FQRP.MapName(rc[1]))
+			AddEdge(na, nb, CROSSING_COST + extra + guardPen + penA, "road", "Cross into " .. QRP.MapName(rc[4]))
+			AddEdge(nb, na, CROSSING_COST + extra + guardPen + penB, "road", "Cross into " .. QRP.MapName(rc[1]))
 		end
 	end
 
@@ -904,7 +1003,7 @@ local MAGE_TELEPORTS = {
 }
 
 function Travel.GetTeleports()
-	if FQRP.db and FQRP.db.useTeleports == false then return {} end
+	if QRP.db and QRP.db.useTeleports == false then return {} end
 	local list = {}
 	local nodes = BuildGraph()
 	local byID = {}
@@ -918,7 +1017,7 @@ function Travel.GetTeleports()
 		classToken = tok
 	end
 	local playerLevel = (UnitLevel and UnitLevel("player")) or 60
-	local side = FQRP.PlayerSide()
+	local side = QRP.PlayerSide()
 
 	local bindDest, bindName
 	if GetBindLocation then

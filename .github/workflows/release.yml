@@ -81,7 +81,7 @@ jobs:
               if not any(rx.search(rel) for rx in git_wl) and any(rx.search(rel) for rx in git_bl):
                   ignored.add(rel)
 
-          lines = ["package-as: Forever Quest Route Planner", ""]
+          lines = ["package-as: Quest Route Planner", ""]
           if (root / "CHANGELOG.md").exists():
               lines.extend([
                   "manual-changelog:",

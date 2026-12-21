@@ -1,21 +1,21 @@
--- Forever Quest Route Planner: Core namespace, saved variables, event hub,
+-- Quest Route Planner: Core namespace, saved variables, event hub,
 -- formatting helpers, and slash commands.
-local ADDON_NAME, FQRP = ...
-ForeverQuestRoutePlanner = FQRP
+local ADDON_NAME, QRP = ...
+QuestRoutePlanner = QRP
 
 local format = string.format
 local floor = math.floor
 
-FQRP.name = ADDON_NAME
-FQRP.title = "Forever Quest Route Planner"
-FQRP.version = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON_NAME, "Version")) or "1.0.0"
-FQRP.ICON = "Interface\\Icons\\INV_Misc_Map_01"
+QRP.name = ADDON_NAME
+QRP.title = "Quest Route Planner"
+QRP.version = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON_NAME, "Version")) or "1.0.0"
+QRP.ICON = "Interface\\Icons\\INV_Misc_Map_01"
 
-FQRP.stateVersion = 0
+QRP.stateVersion = 0
 
-local CHAT_PREFIX = "|cff33ccffForever Quest Route Planner:|r "
+local CHAT_PREFIX = "|cff33ccffQuest Route Planner:|r "
 
-function FQRP.Print(msg, ...)
+function QRP.Print(msg, ...)
 	if select("#", ...) > 0 then
 		msg = format(tostring(msg), ...)
 	end
@@ -25,7 +25,7 @@ function FQRP.Print(msg, ...)
 	end
 end
 
-function FQRP.SafeCall(fn, ...)
+function QRP.SafeCall(fn, ...)
 	if type(fn) ~= "function" then return nil end
 	local ok, val = pcall(fn, ...)
 	if not ok then return nil end
@@ -33,7 +33,7 @@ function FQRP.SafeCall(fn, ...)
 	return val
 end
 
-function FQRP.After(seconds, fn)
+function QRP.After(seconds, fn)
 	if C_Timer and C_Timer.After then
 		C_Timer.After(seconds, fn)
 	else
@@ -41,19 +41,19 @@ function FQRP.After(seconds, fn)
 	end
 end
 
-function FQRP.PlayerSide()
-	local faction = FQRP.SafeCall(UnitFactionGroup, "player")
+function QRP.PlayerSide()
+	local faction = QRP.SafeCall(UnitFactionGroup, "player")
 	if faction == "Horde" then return "Horde" end
 	return "Alliance"
 end
 
-function FQRP.MapName(mapID, x, y)
+function QRP.MapName(mapID, x, y)
 	if not mapID then return "Unknown" end
 	if mapID == 1416 and type(x) == "number" and type(y) == "number" and x >= 8 and x <= 26 and y >= 55 and y <= 84 then
 		return "Alterac Mountains - Dalaran"
 	end
 	if C_Map and C_Map.GetMapInfo then
-		local info = FQRP.SafeCall(C_Map.GetMapInfo, mapID)
+		local info = QRP.SafeCall(C_Map.GetMapInfo, mapID)
 		if type(info) == "table" and info.name then
 			return info.name
 		end
@@ -61,7 +61,7 @@ function FQRP.MapName(mapID, x, y)
 	return "Zone " .. tostring(mapID)
 end
 
-function FQRP.FormatTime(secs)
+function QRP.FormatTime(secs)
 	if not secs or secs == math.huge or secs < 0 then return "--" end
 	secs = floor(secs + 0.5)
 	if secs < 60 then
@@ -77,34 +77,34 @@ function FQRP.FormatTime(secs)
 	end
 end
 
-function FQRP.BagCount(itemID)
+function QRP.BagCount(itemID)
 	if not itemID then return 0 end
 	if C_Item and C_Item.GetItemCount then
-		return FQRP.SafeCall(C_Item.GetItemCount, itemID, false) or 0
+		return QRP.SafeCall(C_Item.GetItemCount, itemID, false) or 0
 	elseif GetItemCount then
-		return FQRP.SafeCall(GetItemCount, itemID, false) or 0
+		return QRP.SafeCall(GetItemCount, itemID, false) or 0
 	end
 	return 0
 end
 
-function FQRP.TotalItemCount(itemID)
+function QRP.TotalItemCount(itemID)
 	if not itemID then return 0 end
 	if C_Item and C_Item.GetItemCount then
-		return FQRP.SafeCall(C_Item.GetItemCount, itemID, true) or 0
+		return QRP.SafeCall(C_Item.GetItemCount, itemID, true) or 0
 	elseif GetItemCount then
-		return FQRP.SafeCall(GetItemCount, itemID, true) or 0
+		return QRP.SafeCall(GetItemCount, itemID, true) or 0
 	end
 	return 0
 end
 
-function FQRP.ItemName(itemID)
+function QRP.ItemName(itemID)
 	if not itemID then return "Item" end
 	if C_Item and C_Item.GetItemNameByID then
-		local name = FQRP.SafeCall(C_Item.GetItemNameByID, itemID)
+		local name = QRP.SafeCall(C_Item.GetItemNameByID, itemID)
 		if name then return name end
 	end
 	if GetItemInfo then
-		local name = FQRP.SafeCall(GetItemInfo, itemID)
+		local name = QRP.SafeCall(GetItemInfo, itemID)
 		if name then return name end
 	end
 	return "Item #" .. tostring(itemID)
@@ -116,7 +116,7 @@ end
 local listeners = {}
 local eventFrame = CreateFrame("Frame")
 
-function FQRP.On(event, fn)
+function QRP.On(event, fn)
 	if type(event) ~= "string" or type(fn) ~= "function" then return end
 	if not listeners[event] then
 		listeners[event] = {}
@@ -125,7 +125,7 @@ function FQRP.On(event, fn)
 	listeners[event][#listeners[event] + 1] = fn
 end
 
-function FQRP.Emit(event, ...)
+function QRP.Emit(event, ...)
 	local list = listeners[event]
 	if not list then return end
 	for i = 1, #list do
@@ -137,7 +137,7 @@ function FQRP.Emit(event, ...)
 end
 
 eventFrame:SetScript("OnEvent", function(_, event, ...)
-	FQRP.Emit(event, ...)
+	QRP.Emit(event, ...)
 end)
 
 --------------------------------------------------------------------------------
@@ -193,49 +193,49 @@ local function ApplyDefaults(dst, defaults)
 end
 
 local refreshPending = false
-function FQRP.RefreshUI()
-	FQRP.stateVersion = FQRP.stateVersion + 1
+function QRP.RefreshUI()
+	QRP.stateVersion = QRP.stateVersion + 1
 	if refreshPending then return end
 	refreshPending = true
-	FQRP.After(0.05, function()
+	QRP.After(0.05, function()
 		refreshPending = false
-		if FQRP.PlannerWindow and FQRP.PlannerWindow.Refresh then
-			FQRP.PlannerWindow.Refresh()
+		if QRP.PlannerWindow and QRP.PlannerWindow.Refresh then
+			QRP.PlannerWindow.Refresh()
 		end
-		if FQRP.RouteGuide and FQRP.RouteGuide.Refresh then
-			FQRP.RouteGuide.Refresh()
+		if QRP.RouteGuide and QRP.RouteGuide.Refresh then
+			QRP.RouteGuide.Refresh()
 		end
 	end)
 end
 
 local recomputePending = false
-function FQRP.ScheduleRecompute(delay)
+function QRP.ScheduleRecompute(delay)
 	if recomputePending then return end
 	recomputePending = true
-	FQRP.After(delay or 0.15, function()
+	QRP.After(delay or 0.15, function()
 		recomputePending = false
-		if FQRP.RoutePlanner and FQRP.RoutePlanner.Recompute then
-			FQRP.RoutePlanner.Recompute()
+		if QRP.RoutePlanner and QRP.RoutePlanner.Recompute then
+			QRP.RoutePlanner.Recompute()
 		end
-		FQRP.RefreshUI()
+		QRP.RefreshUI()
 	end)
 end
 
-FQRP.On("ADDON_LOADED", function(addonName)
+QRP.On("ADDON_LOADED", function(addonName)
 	if addonName ~= ADDON_NAME then return end
-	ForeverQuestRoutePlannerDB = ForeverQuestRoutePlannerDB or {}
-	ForeverQuestRoutePlannerCharDB = ForeverQuestRoutePlannerCharDB or {}
-	ApplyDefaults(ForeverQuestRoutePlannerDB, DB_DEFAULTS)
-	ApplyDefaults(ForeverQuestRoutePlannerCharDB, CHAR_DEFAULTS)
-	FQRP.db = ForeverQuestRoutePlannerDB
-	FQRP.charDB = ForeverQuestRoutePlannerCharDB
+	QuestRoutePlannerDB = QuestRoutePlannerDB or {}
+	QuestRoutePlannerCharDB = QuestRoutePlannerCharDB or {}
+	ApplyDefaults(QuestRoutePlannerDB, DB_DEFAULTS)
+	ApplyDefaults(QuestRoutePlannerCharDB, CHAR_DEFAULTS)
+	QRP.db = QuestRoutePlannerDB
+	QRP.charDB = QuestRoutePlannerCharDB
 
-	if not FQRP.charDB.flightSyncV2 then
-		FQRP.charDB.knownFlightNodes = {}
+	if not QRP.charDB.flightSyncV2 then
+		QRP.charDB.knownFlightNodes = {}
 	end
 
-	if FQRP.MinimapButton and FQRP.MinimapButton.Init then
-		FQRP.MinimapButton.Init()
+	if QRP.MinimapButton and QRP.MinimapButton.Init then
+		QRP.MinimapButton.Init()
 	end
 end)
 
@@ -243,27 +243,27 @@ local function WaitForQuestieAndRecompute(attempt)
 	attempt = attempt or 1
 	local questieReady = (not Questie) or (Questie.started == true)
 	if questieReady or attempt >= 10 then
-		if FQRP.QuestAnalyzer and FQRP.QuestAnalyzer.ClearCache then
-			FQRP.QuestAnalyzer.ClearCache()
+		if QRP.QuestAnalyzer and QRP.QuestAnalyzer.ClearCache then
+			QRP.QuestAnalyzer.ClearCache()
 		end
-		if FQRP.RoutePlanner and FQRP.RoutePlanner.InvalidateCache then
-			FQRP.RoutePlanner.InvalidateCache()
+		if QRP.RoutePlanner and QRP.RoutePlanner.InvalidateCache then
+			QRP.RoutePlanner.InvalidateCache()
 		end
-		if FQRP.RoutePlanner and FQRP.RoutePlanner.Recompute then
-			FQRP.RoutePlanner.Recompute(true)
+		if QRP.RoutePlanner and QRP.RoutePlanner.Recompute then
+			QRP.RoutePlanner.Recompute(true)
 		end
-		FQRP.RefreshUI()
+		QRP.RefreshUI()
 	else
-		FQRP.After(1.0, function()
+		QRP.After(1.0, function()
 			WaitForQuestieAndRecompute(attempt + 1)
 		end)
 	end
 end
 
-FQRP.On("PLAYER_ENTERING_WORLD", function()
-	FQRP.After(1.0, function()
-		if FQRP.charDB and FQRP.charDB.guideOpen and FQRP.charDB.routeStarted and FQRP.RouteGuide and FQRP.RouteGuide.Show then
-			FQRP.RouteGuide.Show()
+QRP.On("PLAYER_ENTERING_WORLD", function()
+	QRP.After(1.0, function()
+		if QRP.charDB and QRP.charDB.guideOpen and QRP.charDB.routeStarted and QRP.RouteGuide and QRP.RouteGuide.Show then
+			QRP.RouteGuide.Show()
 		end
 		WaitForQuestieAndRecompute(1)
 	end)
@@ -272,128 +272,128 @@ end)
 -- Dynamic route updates when quest log or bags change
 local function OnQuestStateChanged()
 	if Questie and not Questie.started then return end
-	if FQRP.QuestAnalyzer and FQRP.QuestAnalyzer.ClearCache then
-		FQRP.QuestAnalyzer.ClearCache()
+	if QRP.QuestAnalyzer and QRP.QuestAnalyzer.ClearCache then
+		QRP.QuestAnalyzer.ClearCache()
 	end
-	if FQRP.RoutePlanner and FQRP.RoutePlanner.InvalidateCache then
-		FQRP.RoutePlanner.InvalidateCache()
+	if QRP.RoutePlanner and QRP.RoutePlanner.InvalidateCache then
+		QRP.RoutePlanner.InvalidateCache()
 	end
-	FQRP.ScheduleRecompute(0.15)
+	QRP.ScheduleRecompute(0.15)
 end
 
-FQRP.On("QUEST_LOG_UPDATE", OnQuestStateChanged)
-FQRP.On("QUEST_ACCEPTED", OnQuestStateChanged)
-FQRP.On("QUEST_REMOVED", OnQuestStateChanged)
-FQRP.On("QUEST_TURNED_IN", OnQuestStateChanged)
-FQRP.On("QUEST_WATCH_UPDATE", OnQuestStateChanged)
-FQRP.On("BAG_UPDATE_DELAYED", OnQuestStateChanged)
+QRP.On("QUEST_LOG_UPDATE", OnQuestStateChanged)
+QRP.On("QUEST_ACCEPTED", OnQuestStateChanged)
+QRP.On("QUEST_REMOVED", OnQuestStateChanged)
+QRP.On("QUEST_TURNED_IN", OnQuestStateChanged)
+QRP.On("QUEST_WATCH_UPDATE", OnQuestStateChanged)
+QRP.On("BAG_UPDATE_DELAYED", OnQuestStateChanged)
 
 --------------------------------------------------------------------------------
 -- Slash Commands
 --------------------------------------------------------------------------------
-SLASH_FOREVERQUESTROUTE1 = "/fqrp"
-SLASH_FOREVERQUESTROUTE2 = "/qroute"
-SLASH_FOREVERQUESTROUTE3 = "/questroute"
+SLASH_QUESTROUTE1 = "/qrp"
+SLASH_QUESTROUTE2 = "/qroute"
+SLASH_QUESTROUTE3 = "/questroute"
 
-SlashCmdList["FOREVERQUESTROUTE"] = function(msg)
+SlashCmdList["QUESTROUTE"] = function(msg)
 	local cmd = (msg or ""):lower():match("^%s*(%S*)") or ""
 	if cmd == "guide" then
-		if FQRP.RouteGuide then FQRP.RouteGuide.Toggle() end
+		if QRP.RouteGuide then QRP.RouteGuide.Toggle() end
 	elseif cmd == "speed" then
-		if FQRP.Travel then
-			local spd, lbl = FQRP.Travel.PlayerGroundSpeed(true)
-			FQRP.Print("Detected travel speed: %.1f yd/s (%s)", spd, lbl)
+		if QRP.Travel then
+			local spd, lbl = QRP.Travel.PlayerGroundSpeed(true)
+			QRP.Print("Detected travel speed: %.1f yd/s (%s)", spd, lbl)
 		end
 	elseif cmd == "reset" then
-		if FQRP.charDB then
-			FQRP.charDB.selectedQuests = {}
-			FQRP.charDB.deselectedQuests = {}
-			FQRP.charDB.manualQuests = {}
-			FQRP.charDB.manualSteps = {}
-			FQRP.charDB.route = {}
-			FQRP.charDB.routeStarted = false
+		if QRP.charDB then
+			QRP.charDB.selectedQuests = {}
+			QRP.charDB.deselectedQuests = {}
+			QRP.charDB.manualQuests = {}
+			QRP.charDB.manualSteps = {}
+			QRP.charDB.route = {}
+			QRP.charDB.routeStarted = false
 		end
-		if FQRP.db then
-			FQRP.db.plannerPos = nil
-			FQRP.db.plannerSize = nil
-			FQRP.db.guidePos = nil
+		if QRP.db then
+			QRP.db.plannerPos = nil
+			QRP.db.plannerSize = nil
+			QRP.db.guidePos = nil
 		end
-		FQRP.ScheduleRecompute(0.05)
-		FQRP.Print("Selection and window positions reset.")
+		QRP.ScheduleRecompute(0.05)
+		QRP.Print("Selection and window positions reset.")
 	elseif cmd == "flights" then
 		local count = 0
-		if FQRP.charDB and FQRP.charDB.knownFlightNodes then
-			for _ in pairs(FQRP.charDB.knownFlightNodes) do count = count + 1 end
+		if QRP.charDB and QRP.charDB.knownFlightNodes then
+			for _ in pairs(QRP.charDB.knownFlightNodes) do count = count + 1 end
 		end
-		FQRP.Print("Known flight paths recorded: %d (visit any Flight Master to sync).", count)
+		QRP.Print("Known flight paths recorded: %d (visit any Flight Master to sync).", count)
 	elseif cmd == "allflights" then
-		if FQRP.db then
-			FQRP.db.assumeAllFlights = not FQRP.db.assumeAllFlights
-			FQRP.Print("Assume all flight paths: %s", FQRP.db.assumeAllFlights and "ON" or "OFF (known only)")
-			if FQRP.Travel then FQRP.Travel.Reset() end
-			if FQRP.RoutePlanner then FQRP.RoutePlanner.InvalidateCache() end
-			FQRP.ScheduleRecompute(0.05)
+		if QRP.db then
+			QRP.db.assumeAllFlights = not QRP.db.assumeAllFlights
+			QRP.Print("Assume all flight paths: %s", QRP.db.assumeAllFlights and "ON" or "OFF (known only)")
+			if QRP.Travel then QRP.Travel.Reset() end
+			if QRP.RoutePlanner then QRP.RoutePlanner.InvalidateCache() end
+			QRP.ScheduleRecompute(0.05)
 		end
 	elseif cmd == "nearbyflights" then
-		if FQRP.db then
-			FQRP.db.includeNearbyFlights = not FQRP.db.includeNearbyFlights
-			FQRP.Print("Optional nearby flight point pickups: %s", FQRP.db.includeNearbyFlights and "ON" or "OFF")
-			if FQRP.RoutePlanner then FQRP.RoutePlanner.InvalidateCache() end
-			FQRP.ScheduleRecompute(0.05)
+		if QRP.db then
+			QRP.db.includeNearbyFlights = not QRP.db.includeNearbyFlights
+			QRP.Print("Optional nearby flight point pickups: %s", QRP.db.includeNearbyFlights and "ON" or "OFF")
+			if QRP.RoutePlanner then QRP.RoutePlanner.InvalidateCache() end
+			QRP.ScheduleRecompute(0.05)
 		end
 	elseif cmd == "select" or cmd == "quests" then
-		if FQRP.PlannerWindow then FQRP.PlannerWindow.Toggle() end
+		if QRP.PlannerWindow then QRP.PlannerWindow.Toggle() end
 	elseif cmd == "add" then
 		local arg = (msg or ""):match("^%s*%S+%s+(.-)%s*$") or ""
 		if arg == "" then
-			FQRP.Print("Usage: /fqrp add <quest name>")
+			QRP.Print("Usage: /qrp add <quest name>")
 			return
 		end
-		if not (FQRP.QuestAnalyzer and FQRP.QuestAnalyzer.SearchQuests) then
-			FQRP.Print("Quest search is not available.")
+		if not (QRP.QuestAnalyzer and QRP.QuestAnalyzer.SearchQuests) then
+			QRP.Print("Quest search is not available.")
 			return
 		end
-		local results, status = FQRP.QuestAnalyzer.SearchQuests(arg, 10)
+		local results, status = QRP.QuestAnalyzer.SearchQuests(arg, 10)
 		if status == "no_questie" then
-			FQRP.Print("Questie is required to search quests outside your quest log.")
+			QRP.Print("Questie is required to search quests outside your quest log.")
 		elseif status == "loading" then
-			FQRP.Print("Questie database is still loading. Try again in a moment.")
+			QRP.Print("Questie database is still loading. Try again in a moment.")
 		elseif status == "short" then
-			FQRP.Print("Please type at least 2 characters or a quest ID.")
+			QRP.Print("Please type at least 2 characters or a quest ID.")
 		elseif not results or #results == 0 then
-			FQRP.Print("No quests found matching \"%s\".", arg)
+			QRP.Print("No quests found matching \"%s\".", arg)
 		elseif #results == 1 or (results[1].title and results[1].title:lower() == arg:lower()) then
 			local hit = results[1]
-			local ok, info = FQRP.RoutePlanner.AddManualQuest(hit.questID)
+			local ok, info = QRP.RoutePlanner.AddManualQuest(hit.questID)
 			if ok then
-				FQRP.ScheduleRecompute(0.01)
-				FQRP.Print("Added \"%s\" to route.", hit.title or ("Quest #" .. tostring(hit.questID)))
+				QRP.ScheduleRecompute(0.01)
+				QRP.Print("Added \"%s\" to route.", hit.title or ("Quest #" .. tostring(hit.questID)))
 			else
-				FQRP.Print("Could not add \"%s\": %s", hit.title or ("Quest #" .. tostring(hit.questID)), tostring(info or "unknown error"))
+				QRP.Print("Could not add \"%s\": %s", hit.title or ("Quest #" .. tostring(hit.questID)), tostring(info or "unknown error"))
 			end
 		else
-			FQRP.Print("Multiple quests match \"%s\":", arg)
+			QRP.Print("Multiple quests match \"%s\":", arg)
 			for i = 1, math.min(3, #results) do
 				local r = results[i]
 				local lvlStr = (r.level and r.level > 0) and ("[" .. r.level .. "] ") or ""
-				FQRP.Print("  %d. %s%s (%s)", i, lvlStr, r.title or ("Quest #" .. tostring(r.questID)), r.header or "Quest Database")
+				QRP.Print("  %d. %s%s (%s)", i, lvlStr, r.title or ("Quest #" .. tostring(r.questID)), r.header or "Quest Database")
 			end
-			if FQRP.PlannerWindow and FQRP.PlannerWindow.SearchForQuest then
-				FQRP.PlannerWindow.SearchForQuest(arg)
+			if QRP.PlannerWindow and QRP.PlannerWindow.SearchForQuest then
+				QRP.PlannerWindow.SearchForQuest(arg)
 			end
 		end
 	elseif cmd == "diag" then
-		local td = FQRP.charDB and FQRP.charDB.targetDungeon or "16842"
-		local dObj = FQRP.Data and FQRP.Data.GetDungeonByAreaId and FQRP.Data.GetDungeonByAreaId(td)
-		if FQRP.QuestAnalyzer and FQRP.QuestAnalyzer.DiagnoseDungeon then
-			FQRP.QuestAnalyzer.DiagnoseDungeon(dObj)
+		local td = QRP.charDB and QRP.charDB.targetDungeon or "16842"
+		local dObj = QRP.Data and QRP.Data.GetDungeonByAreaId and QRP.Data.GetDungeonByAreaId(td)
+		if QRP.QuestAnalyzer and QRP.QuestAnalyzer.DiagnoseDungeon then
+			QRP.QuestAnalyzer.DiagnoseDungeon(dObj)
 		end
 	else
-		local hasRoute = FQRP.charDB and FQRP.charDB.routeStarted and FQRP.charDB.route and #FQRP.charDB.route > 0
-		if hasRoute and FQRP.RouteGuide then
-			FQRP.RouteGuide.Toggle()
-		elseif FQRP.PlannerWindow then
-			FQRP.PlannerWindow.Toggle()
+		local hasRoute = QRP.charDB and QRP.charDB.routeStarted and QRP.charDB.route and #QRP.charDB.route > 0
+		if hasRoute and QRP.RouteGuide then
+			QRP.RouteGuide.Toggle()
+		elseif QRP.PlannerWindow then
+			QRP.PlannerWindow.Toggle()
 		end
 	end
 end

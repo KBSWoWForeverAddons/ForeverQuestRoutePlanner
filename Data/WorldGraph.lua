@@ -1,10 +1,10 @@
--- Forever Quest Route Planner: World travel graph data (WoW: Forever).
+-- Quest Route Planner: World travel graph data (WoW: Forever).
 -- All faction flight paths, boats, zeppelins, and zone road crossings.
-local _, FQRP = ...
-FQRP.Data = FQRP.Data or {}
+local _, QRP = ...
+QRP.Data = QRP.Data or {}
 
 -- Flight points: [nodeID] = { map = uiMapID, x = percent, y = percent, side = "A"|"H"|"AH", name = label }
-FQRP.Data.FlightNodes = {
+QRP.Data.FlightNodes = {
 	-- Eastern Kingdoms
 	[2]    = { map = 1453, x = 71.3, y = 72.2, side = "A",  name = "Stormwind" },
 	[4]    = { map = 1436, x = 56.5, y = 52.6, side = "A",  name = "Sentinel Hill, Westfall" },
@@ -74,7 +74,7 @@ FQRP.Data.FlightNodes = {
 }
 
 -- Boats and Zeppelins
-FQRP.Data.Ships = {
+QRP.Data.Ships = {
 	-- Neutral Boats
 	{ kind = "boat", side = "AH", fromMap = 1413, fx = 63.7, fy = 38.6, toMap = 1434, tx = 25.9, ty = 73.1, time = 240, label = "Boat: Ratchet -> Booty Bay" },
 	{ kind = "boat", side = "AH", fromMap = 1434, fx = 25.9, fy = 73.1, toMap = 1413, tx = 63.7, ty = 38.6, time = 240, label = "Boat: Booty Bay -> Ratchet" },
@@ -103,7 +103,7 @@ FQRP.Data.Ships = {
 }
 
 -- Major bidirectional zone road crossings: { mapA, ax, ay, mapB, bx, by [, extraSecs [, hostileSide]] }
-FQRP.Data.RoadCrossings = {
+QRP.Data.RoadCrossings = {
 	-- Kalimdor
 	{ 1454, 45.0, 91.0, 1411, 45.5, 11.0 },
 	{ 1411, 35.0, 42.0, 1413, 62.5, 20.5 },
@@ -157,7 +157,7 @@ FQRP.Data.RoadCrossings = {
 	{ 1422, 69.5, 50.0, 1423, 8.0,  66.0 },
 }
 
-FQRP.Data.HostileCapitals = {
+QRP.Data.HostileCapitals = {
 	Alliance = { [1454] = true, [1456] = true, [1458] = true },
 	Horde    = { [1453] = true, [1455] = true, [1457] = true },
 }

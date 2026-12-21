@@ -1,6 +1,6 @@
-﻿-- Forever Quest Route Planner: Library Books dataset (sourced from Library Books Tracker).
-local _, FQRP = ...
-FQRP.Data = FQRP.Data or {}
+-- Quest Route Planner: Library Books dataset (sourced from Library Books Tracker).
+local _, QRP = ...
+QRP.Data = QRP.Data or {}
 
 local MAP = {
     azeroth         = 947,
@@ -42,7 +42,7 @@ local MAP = {
     wetlands        = 1437,
 }
 
-FQRP.Data.LibraryBooks = {
+QRP.Data.LibraryBooks = {
     -- =========================================================================
     -- STANDARD BOOKS (29)
     -- =========================================================================
@@ -651,14 +651,14 @@ FQRP.Data.LibraryBooks = {
 -- Library Books Status & Zone Filtering
 --------------------------------------------------------------------------------
 local LB = {}
-FQRP.LibraryBooks = LB
+QRP.LibraryBooks = LB
 
 local function NormalizeName(str)
 	if not str then return "" end
 	return str:lower():gsub("[%p%c]", " "):gsub("%s+", " "):gsub("^%s*(.-)%s*$", "%1")
 end
 
-for _, book in ipairs(FQRP.Data.LibraryBooks) do
+for _, book in ipairs(QRP.Data.LibraryBooks) do
 	book._matchers = { NormalizeName(book.name) }
 	if book.aliases then
 		for _, alias in ipairs(book.aliases) do
@@ -668,8 +668,8 @@ for _, book in ipairs(FQRP.Data.LibraryBooks) do
 end
 
 local function GetCharacterKey()
-	local name = FQRP.SafeCall(UnitName, "player") or "Unknown"
-	local realm = FQRP.SafeCall(GetRealmName) or "Realm"
+	local name = QRP.SafeCall(UnitName, "player") or "Unknown"
+	local realm = QRP.SafeCall(GetRealmName) or "Realm"
 	return name .. "-" .. realm
 end
 
@@ -680,14 +680,14 @@ local function ScanBagsForBooks()
 	if not (getSlots and getLink) then return found end
 
 	for bag = 0, 4 do
-		local numSlots = FQRP.SafeCall(getSlots, bag) or 0
+		local numSlots = QRP.SafeCall(getSlots, bag) or 0
 		for slot = 1, numSlots do
-			local link = FQRP.SafeCall(getLink, bag, slot)
+			local link = QRP.SafeCall(getLink, bag, slot)
 			if link then
 				local itemName = link:match("%[(.-)%]")
 				if itemName then
 					local norm = NormalizeName(itemName)
-					for _, book in ipairs(FQRP.Data.LibraryBooks) do
+					for _, book in ipairs(QRP.Data.LibraryBooks) do
 						if not found[book.id] then
 							for _, matcher in ipairs(book._matchers) do
 								if norm == matcher or norm:find(matcher, 1, true) then
@@ -706,7 +706,7 @@ end
 
 function LB.IsBookCollectedOrTurnedIn(book, inBags, inBank)
 	if not book then return true end
-	if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and FQRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, book.id) == true then
+	if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and QRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, book.id) == true then
 		return true
 	end
 	if inBags == nil then
@@ -723,12 +723,12 @@ end
 function LB.MissingInZones(zoneSet)
 	local out = {}
 	if not zoneSet then return out end
-	local side = FQRP.PlayerSide()
-	local playerLevel = FQRP.SafeCall(UnitLevel, "player") or 60
+	local side = QRP.PlayerSide()
+	local playerLevel = QRP.SafeCall(UnitLevel, "player") or 60
 	local inBags = ScanBagsForBooks()
 	local inBank = (LibraryBooksTrackerDB and LibraryBooksTrackerDB.banked and LibraryBooksTrackerDB.banked[GetCharacterKey()]) or {}
 
-	for _, book in ipairs(FQRP.Data.LibraryBooks) do
+	for _, book in ipairs(QRP.Data.LibraryBooks) do
 		if book.mapID and zoneSet[book.mapID]
 			and (not book.faction or book.faction == side)
 			and (book.enemyCity ~= side)
@@ -737,7 +737,7 @@ function LB.MissingInZones(zoneSet)
 		then
 			local bx = (book.x or 0) * 100
 			local by = (book.y or 0) * 100
-			local pos = FQRP.Travel.Point(book.mapID, bx, by)
+			local pos = QRP.Travel.Point(book.mapID, bx, by)
 			if pos then
 				out[#out + 1] = {
 					book = book,
@@ -747,7 +747,7 @@ function LB.MissingInZones(zoneSet)
 					x = bx,
 					y = by,
 					pos = pos,
-					zoneName = book.zone or FQRP.MapName(book.mapID),
+					zoneName = book.zone or QRP.MapName(book.mapID),
 					tip = book.tip,
 				}
 			end

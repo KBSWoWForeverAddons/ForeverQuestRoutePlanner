@@ -1,10 +1,10 @@
--- Forever Quest Route Planner: Continent/zone catalog, faction Auction House
+-- Quest Route Planner: Continent/zone catalog, faction Auction House
 -- locations, and crafting profession hints for pre-trip quest preparation.
-local _, FQRP = ...
-FQRP.Data = FQRP.Data or {}
+local _, QRP = ...
+QRP.Data = QRP.Data or {}
 
 -- Questing zones grouped by continent (uiMapIDs match WorldGraph.lua / WoW: Forever).
-FQRP.Data.Continents = {
+QRP.Data.Continents = {
 	{
 		key = "EK",
 		name = "Eastern Kingdoms",
@@ -61,7 +61,7 @@ FQRP.Data.Continents = {
 }
 
 -- Auction House locations for pre-trip shopping steps.
-FQRP.Data.AuctionHouses = {
+QRP.Data.AuctionHouses = {
 	{ map = 1455, x = 24.8, y = 73.5, side = "A",  name = "Ironforge Auction House" },
 	{ map = 1453, x = 53.6, y = 59.8, side = "A",  name = "Stormwind Auction House" },
 	{ map = 1457, x = 56.5, y = 52.0, side = "A",  name = "Darnassus Auction House" },
@@ -74,7 +74,7 @@ FQRP.Data.AuctionHouses = {
 -- Lowercase item name -> crafting profession hint.
 -- Used ONLY for items that are already determined to be non-farmable in the target zones
 -- (so farmable zone drops like Buzzard Wing are always excluded).
-FQRP.Data.CraftableItemProfessions = {
+QRP.Data.CraftableItemProfessions = {
 	["frost oil"]                 = "Alchemy",
 	["oil of immolation"]         = "Alchemy",
 	["elixir of giant growth"]    = "Alchemy",
@@ -128,12 +128,12 @@ FQRP.Data.CraftableItemProfessions = {
 --   2. A faction capital the player can Hearthstone or Teleport to right now (off cooldown),
 --      so you never Hearth to Stormwind only to fly to Ironforge just for the AH.
 --   3. The faction capital AH closest to targetPt (or fromPt if no targetPt).
-function FQRP.Data.NearestAuctionHouse(fromPt, targetPt, teleports)
-	local side = FQRP.PlayerSide()
+function QRP.Data.NearestAuctionHouse(fromPt, targetPt, teleports)
+	local side = QRP.PlayerSide()
 	local tag = (side == "Horde") and "H" or "A"
 
 	local function MakeAH(ah)
-		local pos = FQRP.Travel and FQRP.Travel.Point and FQRP.Travel.Point(ah.map, ah.x, ah.y)
+		local pos = QRP.Travel and QRP.Travel.Point and QRP.Travel.Point(ah.map, ah.x, ah.y)
 		if not pos then return nil end
 		return {
 			map = ah.map,
@@ -141,13 +141,13 @@ function FQRP.Data.NearestAuctionHouse(fromPt, targetPt, teleports)
 			y = ah.y,
 			pos = pos,
 			name = ah.name,
-			zoneName = FQRP.MapName(ah.map),
+			zoneName = QRP.MapName(ah.map),
 		}
 	end
 
 	-- 1. Already inside one of your faction capital cities
 	if fromPt and fromPt.map then
-		for _, ah in ipairs(FQRP.Data.AuctionHouses) do
+		for _, ah in ipairs(QRP.Data.AuctionHouses) do
 			if ah.side == tag and ah.map == fromPt.map then
 				local res = MakeAH(ah)
 				if res then return res end
@@ -160,11 +160,11 @@ function FQRP.Data.NearestAuctionHouse(fromPt, targetPt, teleports)
 		local bestTpAH, bestTpDist = nil, math.huge
 		for _, tp in ipairs(teleports) do
 			if (tp.ready or 0) <= 0 and tp.dest and tp.dest.map then
-				for _, ah in ipairs(FQRP.Data.AuctionHouses) do
+				for _, ah in ipairs(QRP.Data.AuctionHouses) do
 					if ah.side == tag and ah.map == tp.dest.map then
 						local res = MakeAH(ah)
 						if res then
-							local d = targetPt and FQRP.Travel.Time(res.pos, targetPt) or 0
+							local d = targetPt and QRP.Travel.Time(res.pos, targetPt) or 0
 							if d < bestTpDist then
 								bestTpDist = d
 								bestTpAH = res
@@ -180,11 +180,11 @@ function FQRP.Data.NearestAuctionHouse(fromPt, targetPt, teleports)
 	-- 3. Faction capital AH closest to the destination (targetPt), falling back to fromPt
 	local refPt = targetPt or fromPt
 	local best, bestT = nil, math.huge
-	for _, ah in ipairs(FQRP.Data.AuctionHouses) do
+	for _, ah in ipairs(QRP.Data.AuctionHouses) do
 		if ah.side == tag then
 			local res = MakeAH(ah)
 			if res then
-				local t = refPt and FQRP.Travel.Time(res.pos, refPt) or 0
+				local t = refPt and QRP.Travel.Time(res.pos, refPt) or 0
 				if t < bestT then
 					bestT = t
 					best = res
@@ -198,7 +198,7 @@ end
 -- Classic/Forever dungeon catalog (areaId/areaIds match QuestieDB zoneOrSort).
 -- Multi-wing dungeons (Dire Maul, Stratholme) use unique keys and include/exclude
 -- keyword lists so each wing shows its own quests plus shared/overlapping ones.
-FQRP.Data.Dungeons = {
+QRP.Data.Dungeons = {
 	{ key = "2437",   areaId = 2437, name = "Ragefire Chasm",        minLevel = 13, maxLevel = 18, side = "H"  },
 	{
 		key = "16919", areaId = 16919, name = "Hall of Thanes", minLevel = 13, maxLevel = 20, side = "AH",
@@ -267,7 +267,7 @@ FQRP.Data.Dungeons = {
 }
 
 -- Tier 0.5 (Dungeon Set 2) quest IDs and unique lowercase title keywords to exclude.
-FQRP.Data.Tier05QuestIds = {
+QRP.Data.Tier05QuestIds = {
 	[8905] = true, [8906] = true, [8907] = true, [8908] = true, [8909] = true, [8910] = true, [8911] = true, [8912] = true,
 	[8913] = true, [8914] = true, [8915] = true, [8916] = true, [8917] = true, [8918] = true, [8919] = true, [8920] = true,
 	[8921] = true, [8922] = true, [8923] = true, [8924] = true, [8925] = true, [8926] = true, [8927] = true, [8928] = true,
@@ -285,11 +285,11 @@ FQRP.Data.Tier05QuestIds = {
 
 -- Optional quests excluded from default zone plans unless "Include optional/long chains" is enabled
 -- (e.g. slow underwater farming or expensive AH-only quests).
-FQRP.Data.OptionalQuestIds = {
+QRP.Data.OptionalQuestIds = {
 	[705] = true, -- Pearl Diving (9 Blue Pearls)
 }
 
-FQRP.Data.Tier05Keywords = {
+QRP.Data.Tier05Keywords = {
 	"an earnest proposition",
 	"supernatural device",
 	"ectoplasmic distiller",
@@ -315,7 +315,7 @@ FQRP.Data.Tier05Keywords = {
 
 -- Very long pre-quest chains (e.g. Tirion Fordring / "In Dreams") shown as [Optional]
 -- in dungeon plans instead of dumping hours of required solo objectives into the route.
-FQRP.Data.OptionalPreQuestIds = {
+QRP.Data.OptionalPreQuestIds = {
 	[5542] = true, -- Demon Dogs
 	[5543] = true, -- Blood Tinged Skies
 	[5544] = true, -- Carrion Grubbage
@@ -329,7 +329,7 @@ FQRP.Data.OptionalPreQuestIds = {
 	[5944] = true, -- In Dreams
 }
 
-FQRP.Data.OptionalPreQuestKeywords = {
+QRP.Data.OptionalPreQuestKeywords = {
 	"demon dogs",
 	"blood tinged skies",
 	"carrion grubbage",
@@ -342,13 +342,13 @@ FQRP.Data.OptionalPreQuestKeywords = {
 }
 
 -- Returns all dungeons sorted by minimum level (faction-only dungeons are tagged in the UI).
-function FQRP.Data.GetDungeons()
-	return FQRP.Data.Dungeons
+function QRP.Data.GetDungeons()
+	return QRP.Data.Dungeons
 end
 
-function FQRP.Data.GetDungeonByAreaId(keyOrAreaId)
+function QRP.Data.GetDungeonByAreaId(keyOrAreaId)
 	if not keyOrAreaId then return nil end
-	for _, d in ipairs(FQRP.Data.Dungeons) do
+	for _, d in ipairs(QRP.Data.Dungeons) do
 		if d.key == keyOrAreaId or d.areaId == keyOrAreaId then return d end
 	end
 	return nil
@@ -356,13 +356,13 @@ end
 
 local dungeonAreaSet, dungeonQuestSet, dungeonExcludeSet, dungeonNameSet
 
-function FQRP.Data.IsDungeonQuest(questID, zoneOrSort, header)
+function QRP.Data.IsDungeonQuest(questID, zoneOrSort, header)
 	if not dungeonAreaSet then
 		dungeonAreaSet = {}
 		dungeonQuestSet = {}
 		dungeonExcludeSet = {}
 		dungeonNameSet = {}
-		for _, d in ipairs(FQRP.Data.Dungeons) do
+		for _, d in ipairs(QRP.Data.Dungeons) do
 			if type(d.areaId) == "number" then dungeonAreaSet[d.areaId] = true end
 			if type(d.areaIds) == "table" then
 				for _, id in ipairs(d.areaIds) do
@@ -393,12 +393,12 @@ function FQRP.Data.IsDungeonQuest(questID, zoneOrSort, header)
 end
 
 -- Returns a sorted list of continents with localized zone names.
-function FQRP.Data.GetContinentZones()
+function QRP.Data.GetContinentZones()
 	local result = {}
-	for _, cont in ipairs(FQRP.Data.Continents) do
+	for _, cont in ipairs(QRP.Data.Continents) do
 		local zList = {}
 		for _, mapID in ipairs(cont.zones) do
-			local zName = FQRP.MapName(mapID)
+			local zName = QRP.MapName(mapID)
 			if zName and not zName:match("^Zone %d+$") then
 				zList[#zList + 1] = { mapID = mapID, name = zName }
 			end

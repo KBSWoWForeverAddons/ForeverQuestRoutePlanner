@@ -1,5 +1,21 @@
 # Changelog
 
+## [v1.3.0] - 2026-12-21
+
+### Added
+- **Manual quest search & add**: Search quests outside your quest log in the Planner window or via `/qrp add <quest name>` (requires Questie) and add them directly to your route.
+- **In-flight route planning**: Detects when you are currently on a flight path and plans the route starting from your flight destination with the remaining flight time included.
+- **Cross-zone optional chain surfacing**: Surfaces unselected quest-log quests whose follow-up chains lead into one of your active route zones as `[Optional]` steps (showing the unlocked follow-up quest and zone).
+- **CurseForge integration**: Added `X-Curse-Project-ID` metadata (`1892323`) for automated CurseForge releases.
+
+### Changed
+- **Renamed to Quest Route Planner**: Renamed the addon from *Forever Quest Route Planner* to **Quest Route Planner** (`Quest Route Planner.toc`), updated slash commands to `/qrp` (aliases `/qroute`, `/questroute`), and updated SavedVariables to `QuestRoutePlannerDB` / `QuestRoutePlannerCharDB`.
+- **Smarter cross-zone chain deferral**: Follow-up quests that target another active zone in your route are deferred into the main task queue so they are routed cleanly without backtracking.
+- **Pause Route Guide on edit**: Modifying quest selections or adding manual quests pauses the active Route Guide until you click **Start Route** again.
+
+### Fixed
+- Fixed dungeon exclusion filtering when building quest lists and routes.
+
 ## [v1.2.0] - 2026-12-20
 
 ### Added
