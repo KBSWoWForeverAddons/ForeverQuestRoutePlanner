@@ -44,12 +44,14 @@ function Planner.AddManualQuest(questID)
 	if not (QRP.charDB and type(questID) == "number") then
 		return false, "Invalid quest ID."
 	end
-	if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and QRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, questID) then
-		return false, "You have already completed this quest."
-	end
-	if C_QuestLog and C_QuestLog.IsOnQuest and QRP.SafeCall(C_QuestLog.IsOnQuest, questID) then
-		Planner.SetSelected(questID, true)
-		return true
+	if not QRP.freshPreview then
+		if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and QRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, questID) then
+			return false, "You have already completed this quest."
+		end
+		if C_QuestLog and C_QuestLog.IsOnQuest and QRP.SafeCall(C_QuestLog.IsOnQuest, questID) then
+			Planner.SetSelected(questID, true)
+			return true
+		end
 	end
 	local desc = QRP.QuestAnalyzer and QRP.QuestAnalyzer.BuildQuestByID and QRP.QuestAnalyzer.BuildQuestByID(questID)
 	if not desc then
@@ -180,7 +182,7 @@ function Planner.PlanForZone(mapID)
 
 	local availQuests = QRP.QuestAnalyzer.ScanAvailableQuests and QRP.QuestAnalyzer.ScanAvailableQuests(true, false) or {}
 	for _, q in ipairs(availQuests) do
-		if not (q.isDungeon or q.isRaid) and QuestMatchesZone(q, mapID, excl, targetZoneNameLower, includeOpt) then
+		if not (q.isDungeon or q.isRaid) and (QRP.freshPreview or QuestMatchesZone(q, mapID, excl, targetZoneNameLower, includeOpt)) then
 			QRP.charDB.selectedQuests[q.questID] = true
 			count = count + 1
 		end
@@ -482,7 +484,7 @@ function Planner.Recompute(force)
 		local deselected = QRP.charDB.deselectedQuests or {}
 		local toClear = {}
 		for qid in pairs(QRP.charDB.manualQuests) do
-			local completed = C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and QRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, qid)
+			local completed = (not QRP.freshPreview) and C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and QRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, qid)
 			if completed then
 				toClear[#toClear + 1] = qid
 				QRP.charDB.selectedQuests[qid] = nil
@@ -793,7 +795,8 @@ function Planner.Recompute(force)
 	local bookCount = 0
 	local skippedOpt = (QRP.charDB and QRP.charDB.skippedOptionals) or {}
 	if includeBooks and selectedCount > 0 and QRP.LibraryBooks and QRP.LibraryBooks.MissingInZones then
-		for _, b in ipairs(QRP.LibraryBooks.MissingInZones(activeZones)) do
+		local bookZones = targetZone and { [targetZone] = true } or activeZones
+		for _, b in ipairs(QRP.LibraryBooks.MissingInZones(bookZones)) do
 			if not skippedOpt["book:" .. tostring(b.id)] then
 				bookCount = bookCount + 1
 				tasks[#tasks + 1] = {

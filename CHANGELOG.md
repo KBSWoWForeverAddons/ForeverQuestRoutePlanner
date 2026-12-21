@@ -1,5 +1,17 @@
 # Changelog
 
+## [v1.4.0] - 2026-12-21
+
+### Added
+- **Fresh Preview mode**: Toggle `Fresh Preview` in the Planner window (or run `/qrp fresh`) to preview any zone or dungeon from scratch—starting at your faction capital Auction House (**Stormwind** for Alliance, **Orgrimmar** for Horde) with faction flight paths assumed known, while ignoring completed quests, quest log, bags/bank, known recipes, Library Books, and player level.
+- **Copy Route export**: Added a **Copy Route** button in the Planner window that opens a selectable text popup with your pre-trip shopping list and numbered route steps with coordinates for easy sharing.
+
+### Changed
+- **Target-zone Library Books**: When using Zone Plan, Library Books are now limited to the target zone instead of including books from transit or breadcrumb zones.
+
+### Fixed
+- **Multi-line step layout**: Dynamically sized rows in the Planner window so wrapped multi-line steps (such as long pre-trip `AH Buy` lists) no longer overflow into adjacent rows.
+
 ## [v1.3.0] - 2026-12-21
 
 ### Added

@@ -223,6 +223,12 @@ function Travel.Point(mapID, x, y)
 end
 
 function Travel.PlayerPoint()
+	if QRP.freshPreview then
+		if QRP.PlayerSide() == "Horde" then
+			return Travel.Point(1454, 55.5, 64.0) -- Orgrimmar Auction House
+		end
+		return Travel.Point(1453, 53.6, 59.8) -- Stormwind Auction House
+	end
 	if not (C_Map and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition) then return nil end
 	local m = C_Map.GetBestMapForUnit("player")
 	if not m then return nil end
@@ -242,7 +248,7 @@ end
 
 function Travel.VectorFromPlayer(mapID, x, y)
 	local hbd = GetHBD()
-	if hbd then
+	if hbd and not QRP.freshPreview then
 		local tx, ty, ti = hbd:GetWorldCoordinatesFromZone(x / 100, y / 100, mapID)
 		local px, py, pi = hbd:GetPlayerWorldPosition()
 		if not (tx and px) then return nil, "nopos" end
@@ -321,6 +327,7 @@ function Travel.SetTempKnownFlights(set)
 end
 
 local function IsFlightKnown(fpID)
+	if QRP.freshPreview then return true end
 	if QRP.db and QRP.db.assumeAllFlights then return true end
 	if tempKnownFlights and tempKnownFlights[fpID] then return true end
 	local known = QRP.charDB and QRP.charDB.knownFlightNodes
@@ -430,6 +437,7 @@ local function FindFlightNodeByTaxiName(tName)
 end
 
 function Travel.ActiveFlight()
+	if QRP.freshPreview then return nil end
 	if not activeFlight then return nil end
 	local onTaxi = (QRP.SafeCall(UnitOnTaxi, "player") == true)
 	if onTaxi then
@@ -1003,6 +1011,7 @@ local MAGE_TELEPORTS = {
 }
 
 function Travel.GetTeleports()
+	if QRP.freshPreview then return {} end
 	if QRP.db and QRP.db.useTeleports == false then return {} end
 	local list = {}
 	local nodes = BuildGraph()

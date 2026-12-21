@@ -12,6 +12,37 @@ QRP.version = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetad
 QRP.ICON = "Interface\\Icons\\INV_Misc_Map_01"
 
 QRP.stateVersion = 0
+QRP.freshPreview = false
+
+function QRP.IsFreshPreview()
+	return QRP.freshPreview == true
+end
+
+function QRP.SetFreshPreview(enabled)
+	QRP.freshPreview = (enabled == true)
+	if QRP.Travel and QRP.Travel.Reset then
+		QRP.Travel.Reset()
+	end
+	if QRP.QuestAnalyzer and QRP.QuestAnalyzer.ClearCache then
+		QRP.QuestAnalyzer.ClearCache()
+	end
+	if QRP.RoutePlanner and QRP.RoutePlanner.InvalidateCache then
+		QRP.RoutePlanner.InvalidateCache()
+	end
+	if QRP.charDB and QRP.charDB.targetZone and QRP.RoutePlanner and QRP.RoutePlanner.PlanForZone then
+		QRP.RoutePlanner.PlanForZone(QRP.charDB.targetZone)
+	elseif QRP.charDB and QRP.charDB.targetDungeon and QRP.Data and QRP.Data.GetDungeonByAreaId and QRP.RoutePlanner and QRP.RoutePlanner.PlanForDungeon then
+		local dObj = QRP.Data.GetDungeonByAreaId(QRP.charDB.targetDungeon)
+		if dObj then
+			QRP.RoutePlanner.PlanForDungeon(dObj)
+		else
+			QRP.ScheduleRecompute(0.01)
+		end
+	else
+		QRP.ScheduleRecompute(0.01)
+	end
+	QRP.RefreshUI()
+end
 
 local CHAT_PREFIX = "|cff33ccffQuest Route Planner:|r "
 
@@ -78,6 +109,7 @@ function QRP.FormatTime(secs)
 end
 
 function QRP.BagCount(itemID)
+	if QRP.freshPreview then return 0 end
 	if not itemID then return 0 end
 	if C_Item and C_Item.GetItemCount then
 		return QRP.SafeCall(C_Item.GetItemCount, itemID, false) or 0
@@ -88,6 +120,7 @@ function QRP.BagCount(itemID)
 end
 
 function QRP.TotalItemCount(itemID)
+	if QRP.freshPreview then return 0 end
 	if not itemID then return 0 end
 	if C_Item and C_Item.GetItemCount then
 		return QRP.SafeCall(C_Item.GetItemCount, itemID, true) or 0
@@ -381,6 +414,13 @@ SlashCmdList["QUESTROUTE"] = function(msg)
 			if QRP.PlannerWindow and QRP.PlannerWindow.SearchForQuest then
 				QRP.PlannerWindow.SearchForQuest(arg)
 			end
+		end
+	elseif cmd == "fresh" then
+		QRP.SetFreshPreview(not QRP.freshPreview)
+		if QRP.freshPreview then
+			QRP.Print("Fresh Preview mode: ON (ignoring completed quests, quest log, bags/bank, recipes, and level)")
+		else
+			QRP.Print("Fresh Preview mode: OFF")
 		end
 	elseif cmd == "diag" then
 		local td = QRP.charDB and QRP.charDB.targetDungeon or "16842"

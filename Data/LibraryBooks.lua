@@ -706,6 +706,7 @@ end
 
 function LB.IsBookCollectedOrTurnedIn(book, inBags, inBank)
 	if not book then return true end
+	if QRP.freshPreview then return false end
 	if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and QRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, book.id) == true then
 		return true
 	end

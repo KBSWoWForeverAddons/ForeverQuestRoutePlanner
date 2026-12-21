@@ -14,6 +14,7 @@ local frame
 local listBoxFrame
 local zoneMenuFrame
 local dungeonMenuFrame
+local exportFrame
 local activeTab = "quests" -- "quests" or "route"
 local searchQuery = ""
 local scrollOffset = 0
@@ -174,8 +175,6 @@ local function EnsureRowFrame(i)
 	if rowFrames[i] then return rowFrames[i] end
 	local rf = CreateFrame("Button", nil, listBoxFrame)
 	rf:SetHeight(ROW_H)
-	rf:SetPoint("TOPLEFT", listBoxFrame, "TOPLEFT", 6, -6 - (i - 1) * (ROW_H + 2))
-	rf:SetPoint("TOPRIGHT", listBoxFrame, "TOPRIGHT", -6, -6 - (i - 1) * (ROW_H + 2))
 
 	rf.bg = rf:CreateTexture(nil, "BACKGROUND")
 	rf.bg:SetAllPoints()
@@ -215,10 +214,12 @@ local function EnsureRowFrame(i)
 
 	rf.title = rf:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 	rf.title:SetJustifyH("LEFT")
+	rf.title:SetWordWrap(true)
 	rf.title:SetPoint("RIGHT", rf, "RIGHT", -130, 0)
 
 	rf.sub = rf:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	rf.sub:SetJustifyH("LEFT")
+	rf.sub:SetWordWrap(false)
 	rf.sub:SetPoint("TOPLEFT", rf.title, "BOTTOMLEFT", 0, -2)
 	rf.sub:SetPoint("RIGHT", rf, "RIGHT", -130, 0)
 
@@ -227,7 +228,7 @@ local function EnsureRowFrame(i)
 	rf.badge:SetJustifyH("RIGHT")
 
 	rf.rightText = rf:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-	rf.rightText:SetPoint("RIGHT", rf, "RIGHT", -8, -4)
+	rf.rightText:SetPoint("RIGHT", rf, "RIGHT", -8, 0)
 	rf.rightText:SetJustifyH("RIGHT")
 
 	rf:SetScript("OnClick", function()
@@ -271,24 +272,30 @@ local function RenderRows()
 	if not frame then return end
 	UpdateVisibleRowCount()
 	local total = #currentRows
-	local maxOff = math.max(0, total - visibleRows)
+	local maxOff = math.max(0, total - math.max(1, visibleRows))
 	if scrollOffset > maxOff then scrollOffset = maxOff end
 	if scrollOffset < 0 then scrollOffset = 0 end
 
-	for i = 1, #rowFrames do
-		if i > visibleRows then
-			rowFrames[i]:Hide()
-		end
-	end
+	local availH = math.max(ROW_H, (listBoxFrame:GetHeight() or 260) - 12)
+	local rowW = math.max(200, (listBoxFrame:GetWidth() or 456) - 12)
+	local usedH = 0
+	local shownCount = 0
 
-	for i = 1, visibleRows do
-		local rf = EnsureRowFrame(i)
+	for i = 1, MAX_ROWS_POOL do
+		local rf = rowFrames[i]
 		local data = currentRows[scrollOffset + i]
 		if not data then
-			rf:Hide()
+			if rf then rf:Hide() end
 		else
+			rf = EnsureRowFrame(i)
+			rf:ClearAllPoints()
+			rf:SetPoint("TOPLEFT", listBoxFrame, "TOPLEFT", 6, -6 - usedH)
+			rf:SetPoint("TOPRIGHT", listBoxFrame, "TOPRIGHT", -6, -6 - usedH)
 			rf:Show()
 			rf.data = data
+
+			local rowH = ROW_H
+			local subText = ""
 			if data.mode == "header" then
 				rf.check:Hide()
 				rf.bg:SetColorTexture(0.14, 0.18, 0.26, 0.75)
@@ -316,8 +323,12 @@ local function RenderRows()
 				rf.check:SetChecked(selected)
 				rf.bg:SetColorTexture(selected and 0.10 or 0.08, selected and 0.22 or 0.09, selected and 0.16 or 0.12, 0.75)
 				rf.title:ClearAllPoints()
-				rf.title:SetPoint("LEFT", rf.check, "RIGHT", 6, 6)
-				rf.title:SetPoint("RIGHT", rf, "RIGHT", -155, 6)
+				rf.title:SetPoint("TOPLEFT", rf, "TOPLEFT", 34, -5)
+				rf.title:SetPoint("TOPRIGHT", rf, "TOPRIGHT", -155, -5)
+				rf.title:SetWidth(math.max(80, rowW - 189))
+				rf.sub:ClearAllPoints()
+				rf.sub:SetPoint("TOPLEFT", rf.title, "BOTTOMLEFT", 0, -2)
+				rf.sub:SetPoint("RIGHT", rf, "RIGHT", -155, 0)
 
 				local lvlStr = (q.level and q.level > 0) and ("|cffaaaaaa[" .. q.level .. "]|r ") or ""
 				local fTag = (QRP.FormatFactionTag and QRP.FormatFactionTag(q.factionTag)) or ""
@@ -370,17 +381,25 @@ local function RenderRows()
 					badge = badge .. " |cffffaa33+Chain|r"
 				end
 
+				subText = sub
 				rf.sub:SetText("|cffbbbbbb" .. sub .. "|r")
 				rf.badge:SetText(badge)
 				rf.rightText:SetText(data.estSecs and ("~" .. QRP.FormatTime(data.estSecs)) or "--")
+				local titleH = rf.title:GetStringHeight() or 12
+				local subH = (subText ~= "") and (rf.sub:GetStringHeight() or 10) or 0
+				rowH = math.max(ROW_H, math.ceil(titleH + subH + 14))
 			elseif data.mode == "step" then
 				local s = data.step
 				rf.check:Hide()
 				local isChain = s.isChain
 				rf.bg:SetColorTexture(isChain and 0.16 or 0.09, isChain and 0.14 or 0.10, isChain and 0.08 or 0.14, 0.75)
 				rf.title:ClearAllPoints()
-				rf.title:SetPoint("LEFT", rf, "LEFT", 10, 6)
-				rf.title:SetPoint("RIGHT", rf, "RIGHT", -130, 6)
+				rf.title:SetPoint("TOPLEFT", rf, "TOPLEFT", 10, -5)
+				rf.title:SetPoint("TOPRIGHT", rf, "TOPRIGHT", -130, -5)
+				rf.title:SetWidth(math.max(80, rowW - 140))
+				rf.sub:ClearAllPoints()
+				rf.sub:SetPoint("TOPLEFT", rf.title, "BOTTOMLEFT", 0, -2)
+				rf.sub:SetPoint("RIGHT", rf, "RIGHT", -130, 0)
 
 				local kindColor = "|cffffffff"
 				if s.isCompletedByPlayer then
@@ -414,16 +433,31 @@ local function RenderRows()
 				rf.title:SetText(string.format("%d. %s%s|r", data.index, kindColor, s.label or s.kind))
 				local coordStr = (s.x and s.y) and string.format(" (%.1f, %.1f)", s.x, s.y) or ""
 				local zLabel = (s.map == 1416 and s.x and s.y) and QRP.MapName(s.map, s.x, s.y) or (s.zoneName or QRP.MapName(s.map))
-				rf.sub:SetText("|cff999999" .. zLabel .. coordStr .. "|r")
+				subText = zLabel .. coordStr
+				rf.sub:SetText("|cff999999" .. subText .. "|r")
 				rf.badge:SetText("")
 				rf.rightText:SetText(string.format("%s  |cff888888[%s]|r", QRP.FormatTime(s.secs), QRP.FormatTime(data.cumSecs)))
+				local titleH = rf.title:GetStringHeight() or 12
+				local subH = (subText ~= "") and (rf.sub:GetStringHeight() or 10) or 0
+				rowH = math.max(ROW_H, math.ceil(titleH + subH + 14))
 			end
+
+			if shownCount > 0 and (usedH + rowH) > availH then
+				rf:Hide()
+				for j = i + 1, #rowFrames do
+					rowFrames[j]:Hide()
+				end
+				break
+			end
+			rf:SetHeight(rowH)
+			usedH = usedH + rowH + 2
+			shownCount = shownCount + 1
 		end
 	end
 
 	if frame.scrollLabel then
-		if total > visibleRows then
-			frame.scrollLabel:SetText(string.format("Showing %d-%d of %d", scrollOffset + 1, math.min(total, scrollOffset + visibleRows), total))
+		if total > shownCount or scrollOffset > 0 then
+			frame.scrollLabel:SetText(string.format("Showing %d-%d of %d", scrollOffset + 1, math.min(total, scrollOffset + shownCount), total))
 		else
 			frame.scrollLabel:SetText(string.format("%d items", total))
 		end
@@ -444,14 +478,16 @@ function UI.Refresh()
 		plan.questCount or 0, chainStr, bookStr, QRP.FormatTime(plan.totalTime)
 	))
 	if frame.speedText then
+		local freshTag = QRP.freshPreview and "   |cff66ddff[Fresh Preview]|r" or ""
 		frame.speedText:SetText(string.format(
-			"Speed: |cff66ccff%s (%.1f yd/s)|r",
-			speedStr, plan.speed or 7.0
+			"Speed: |cff66ccff%s (%.1f yd/s)|r%s",
+			speedStr, plan.speed or 7.0, freshTag
 		))
 	end
 
 	if frame.chkChains then frame.chkChains:SetChecked(QRP.db == nil or QRP.db.includeChains ~= false) end
 	if frame.chkOptChains then frame.chkOptChains:SetChecked(QRP.db ~= nil and QRP.db.includeOptionalChains == true) end
+	if frame.chkFresh then frame.chkFresh:SetChecked(QRP.freshPreview == true) end
 	if frame.chkBooks then frame.chkBooks:SetChecked(QRP.db == nil or QRP.db.includeLibraryBooks ~= false) end
 	if frame.chkInstances then frame.chkInstances:SetChecked(QRP.db == nil or QRP.db.excludeInstances ~= false) end
 	if frame.chkTownPrep then frame.chkTownPrep:SetChecked(QRP.db == nil or QRP.db.includeTownPrep ~= false) end
@@ -685,6 +721,122 @@ local function ToggleDungeonMenu(anchor)
 	end
 
 	mf:Show()
+end
+
+local function StripColors(str)
+	if type(str) ~= "string" then return "" end
+	str = str:gsub("|c%x%x%x%x%x%x%x%x", "")
+	str = str:gsub("|r", "")
+	return str
+end
+
+local function FormatRouteForExport(plan)
+	local lines = {}
+	local title = "Quest Route"
+	if QRP.charDB and QRP.charDB.targetZone then
+		title = "Zone Plan: " .. QRP.MapName(QRP.charDB.targetZone)
+	elseif QRP.charDB and QRP.charDB.targetDungeon then
+		local dEntry = QRP.Data and QRP.Data.GetDungeonByAreaId and QRP.Data.GetDungeonByAreaId(QRP.charDB.targetDungeon)
+		title = "Dungeon Prep: " .. (dEntry and dEntry.name or tostring(QRP.charDB.targetDungeon))
+	end
+	if QRP.freshPreview then
+		title = title .. " (Fresh Start)"
+	end
+	lines[#lines + 1] = title
+	lines[#lines + 1] = string.format("Quests: %d | Est. Total: %s", plan.questCount or 0, QRP.FormatTime(plan.totalTime))
+	lines[#lines + 1] = ""
+
+	local prepLines = {}
+	for _, s in ipairs(plan.steps or {}) do
+		if (s.kind == "ah" or s.kind == "bank" or s.kind == "craft") and type(s.items) == "table" then
+			for _, it in ipairs(s.items) do
+				local pStr = it.profession and (" [" .. it.profession .. "]") or ""
+				local qStr = (it.quests and #it.quests > 0) and (" — for " .. table.concat(it.quests, ", ")) or ""
+				prepLines[#prepLines + 1] = string.format("- %s x%d%s%s", it.itemName or "Item", it.needed or 1, pStr, qStr)
+			end
+		end
+	end
+	if #prepLines > 0 then
+		lines[#lines + 1] = "Before Leaving Town (Prep)"
+		for _, pl in ipairs(prepLines) do
+			lines[#lines + 1] = pl
+		end
+		lines[#lines + 1] = ""
+	end
+
+	lines[#lines + 1] = "Route Steps"
+	for i, s in ipairs(plan.steps or {}) do
+		local label = StripColors(s.label or s.kind)
+		local zLabel = (s.map == 1416 and s.x and s.y) and QRP.MapName(s.map, s.x, s.y) or (s.zoneName or QRP.MapName(s.map))
+		local coordStr = (s.x and s.y) and string.format(" (%.1f, %.1f)", s.x, s.y) or ""
+		local locStr = (zLabel and zLabel ~= "") and (" — " .. zLabel .. coordStr) or coordStr
+		lines[#lines + 1] = string.format("%d. %s%s", i, label, locStr)
+	end
+
+	return table.concat(lines, "\n")
+end
+
+local function ShowExportFrame()
+	if not exportFrame then
+		local ef = CreateFrame("Frame", "QRP_ExportFrame", UIParent, "BackdropTemplate")
+		ef:SetSize(460, 420)
+		ef:SetPoint("CENTER")
+		ef:SetFrameStrata("DIALOG")
+		ef:SetMovable(true)
+		ef:EnableMouse(true)
+		ef:RegisterForDrag("LeftButton")
+		ef:SetScript("OnDragStart", ef.StartMoving)
+		ef:SetScript("OnDragStop", ef.StopMovingOrSizing)
+		ef:SetClampedToScreen(true)
+		CreateBackdrop(ef, 0.97)
+		table.insert(UISpecialFrames, "QRP_ExportFrame")
+
+		local title = ef:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+		title:SetPoint("TOPLEFT", 14, -12)
+		title:SetText("Copy Route (Ctrl+C)")
+
+		local close = CreateFrame("Button", nil, ef, "UIPanelCloseButton")
+		close:SetPoint("TOPRIGHT", -4, -4)
+
+		local scroll = CreateFrame("ScrollFrame", "QRP_ExportScrollFrame", ef, "UIPanelScrollFrameTemplate")
+		scroll:SetPoint("TOPLEFT", 14, -40)
+		scroll:SetPoint("BOTTOMRIGHT", -34, 44)
+
+		local eb = CreateFrame("EditBox", nil, scroll)
+		eb:SetMultiLine(true)
+		eb:SetFontObject("GameFontHighlightSmall")
+		eb:SetWidth(400)
+		eb:SetAutoFocus(false)
+		eb:SetScript("OnEscapePressed", function() ef:Hide() end)
+		scroll:SetScrollChild(eb)
+		ef.editBox = eb
+
+		local btnSel = CreateFrame("Button", nil, ef, "UIPanelButtonTemplate")
+		btnSel:SetSize(92, 24)
+		btnSel:SetPoint("BOTTOMLEFT", 14, 12)
+		btnSel:SetText("Select All")
+		btnSel:SetScript("OnClick", function()
+			eb:SetFocus()
+			eb:HighlightText()
+		end)
+
+		local btnClose = CreateFrame("Button", nil, ef, "UIPanelButtonTemplate")
+		btnClose:SetSize(80, 24)
+		btnClose:SetPoint("BOTTOMRIGHT", -14, 12)
+		btnClose:SetText("Close")
+		btnClose:SetScript("OnClick", function()
+			ef:Hide()
+		end)
+
+		exportFrame = ef
+	end
+
+	local plan = QRP.RoutePlanner and QRP.RoutePlanner.CurrentPlan and QRP.RoutePlanner.CurrentPlan() or { steps = {} }
+	local text = FormatRouteForExport(plan)
+	exportFrame:Show()
+	exportFrame.editBox:SetText(text)
+	exportFrame.editBox:SetFocus()
+	exportFrame.editBox:HighlightText()
 end
 
 local function CreatePlannerFrame()
@@ -954,8 +1106,34 @@ local function CreatePlannerFrame()
 	end)
 	local lblOptChains = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	lblOptChains:SetPoint("LEFT", chkOptChains, "RIGHT", 2, 0)
-	lblOptChains:SetText("Optional Multi-Zone Chains (e.g. Pearl Diving, Myzrael)")
+	lblOptChains:SetText("Optional Multi-Zone Chains")
 	f.chkOptChains = chkOptChains
+	chkOptChains:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetText("Optional Multi-Zone Chains")
+		GameTooltip:AddLine("Include long multi-zone chains (e.g. Pearl Diving, Myzrael).", 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	chkOptChains:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+	local chkFresh = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
+	chkFresh:SetSize(22, 22)
+	chkFresh:SetPoint("LEFT", lblOptChains, "RIGHT", 14, 0)
+	chkFresh:SetScript("OnClick", function(self)
+		PauseActiveRoute()
+		QRP.SetFreshPreview(self:GetChecked() and true or false)
+	end)
+	chkFresh:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetText("Fresh Preview Mode")
+		GameTooltip:AddLine("Ignore completed quests, quest log, bags/bank, known recipes, and player level so you can preview or screenshot a zone or dungeon from scratch.", 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	chkFresh:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	local lblFresh = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	lblFresh:SetPoint("LEFT", chkFresh, "RIGHT", 2, 0)
+	lblFresh:SetText("Fresh Preview")
+	f.chkFresh = chkFresh
 
 	-- List container
 	local listBox = CreateFrame("Frame", nil, f, "BackdropTemplate")
@@ -974,9 +1152,15 @@ local function CreatePlannerFrame()
 	scrollLabel:SetPoint("BOTTOMLEFT", 16, 12)
 	f.scrollLabel = scrollLabel
 
+	local btnCopy = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+	btnCopy:SetSize(82, 20)
+	btnCopy:SetPoint("BOTTOMRIGHT", -24, 7)
+	btnCopy:SetText("Copy Route")
+	btnCopy:SetScript("OnClick", ShowExportFrame)
+
 	local hintLabel = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-	hintLabel:SetPoint("BOTTOMRIGHT", -28, 12)
-	hintLabel:SetText("|cff888888Scroll | Drag corner to resize|r")
+	hintLabel:SetPoint("RIGHT", btnCopy, "LEFT", -8, 0)
+	hintLabel:SetText("|cff888888Scroll / Resize|r")
 
 	-- Resize grip (bottom-right)
 	local grip = CreateFrame("Button", nil, f)

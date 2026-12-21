@@ -86,6 +86,7 @@ IsStepDone = function(i)
 	if not s then return false end
 	local m = Manual()
 	if m[i] or m[StepManualKey(s)] then return true end
+	if QRP.freshPreview then return false end
 
 	if s.isCompletedByPlayer or s.isOptionalLong or s.isOtherFaction then return true end
 	if (s.kind == "turnin" or s.kind == "chainTurnin") and s.questID then

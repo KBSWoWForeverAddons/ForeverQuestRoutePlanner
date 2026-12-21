@@ -10,6 +10,7 @@ local scanCacheAt = 0
 local availCache = nil
 local availCacheAt = 0
 local dungeonScanCache = {}
+local freshZoneCache = {}
 local zoneOrSortIndex = nil
 local questNameIndex = nil
 local manualQuestCache = {}
@@ -75,6 +76,7 @@ QRP.On("TRADE_SKILL_SHOW", function() QRP.After(0.2, ScanOpenTradeSkill) end)
 QRP.On("TRADE_SKILL_LIST_UPDATE", ScanOpenTradeSkill)
 
 function QA.CanCraftItem(itemID, itemName)
+	if QRP.freshPreview then return false, nil end
 	local profHint = nil
 	if itemName and QRP.Data and QRP.Data.CraftableItemProfessions then
 		profHint = QRP.Data.CraftableItemProfessions[itemName:lower()]
@@ -214,6 +216,7 @@ function QA.ClearCache()
 	availCache = nil
 	availCacheAt = 0
 	wipe(dungeonScanCache)
+	wipe(freshZoneCache)
 	wipe(manualQuestCache)
 end
 
@@ -692,6 +695,7 @@ function QA.IsInstanceQuest(questID, qo, header)
 end
 
 function QA.ScanQuestLog(force)
+	if QRP.freshPreview then return {} end
 	local now = GetTime and GetTime() or 0
 	if not force and scanCache and (now - scanCacheAt) < SCAN_CACHE_TTL then
 		return scanCache
@@ -786,8 +790,205 @@ function QA.ScanQuestLog(force)
 	return out
 end
 
+-- Scans QuestieDB directly for ALL Forever-eligible quests belonging to a zone
+-- (ignoring completed flags, quest log, bags/bank, and player level) and walks
+-- prerequisite chains back to their starting breadcrumbs for a fresh-start preview.
+function QA.ScanZoneQuestsFresh(mapID, includeOptionalChains)
+	if not mapID then return {} end
+	local cacheKey = tostring(mapID) .. ":" .. tostring(includeOptionalChains and true or false)
+	if freshZoneCache[cacheKey] then
+		return freshZoneCache[cacheKey]
+	end
+
+	local out = {}
+	local QuestieDB, ZoneDB, _, QuestieCorrections = GetQuestie()
+	if not (QuestieDB and QuestieDB.QuestPointers and ZoneDB) then
+		return out
+	end
+
+	local zIndex = GetZoneOrSortIndex(QuestieDB)
+	if not zIndex then return out end
+
+	local playerSide = QRP.PlayerSide()
+	local optIds = QRP.Data and QRP.Data.OptionalQuestIds
+
+	local function IsFreshEligible(qid, qo)
+		if not qid or qid <= 0 then return false end
+		if not IsForeverEligibleQuest(qid, QuestieDB, QuestieCorrections, true, true) then
+			return false
+		end
+		if qo == nil then
+			local ok, q = pcall(QuestieDB.GetQuest, qid)
+			if ok and type(q) == "table" then qo = q end
+		end
+		if type(qo) ~= "table" or qo.isHidden then return false end
+		local fTag = GetQuestFactionTag(qo)
+		if fTag and fTag ~= playerSide then return false end
+		if type(qo.requiredClasses) == "number" and qo.requiredClasses > 0 then return false end
+		if not includeOptionalChains and optIds and optIds[qid] then return false end
+		return true, qo
+	end
+
+	local zoneSet = {}
+	for zos, list in pairs(zIndex) do
+		if type(zos) == "number" and zos > 0 and AreaToMap(zos, ZoneDB) == mapID then
+			for _, qid in ipairs(list) do
+				if not zoneSet[qid] then
+					local ok, qo = IsFreshEligible(qid, nil)
+					if ok and qo then
+						zoneSet[qid] = qo
+					end
+				end
+			end
+		end
+	end
+
+	local function PickFreshSinglePrereq(list)
+		if type(list) ~= "table" then return nil end
+		for _, sId in ipairs(list) do
+			if IsFreshEligible(sId, nil) then
+				return sId
+			end
+		end
+		return nil
+	end
+
+	local rootIds = {}
+	local rootPrereqs = {}
+	local visited = {}
+	local qoCache = {}
+
+	local function GetFreshQO(qid)
+		if zoneSet[qid] then return zoneSet[qid] end
+		if qoCache[qid] ~= nil then return qoCache[qid] end
+		local ok, q = pcall(QuestieDB.GetQuest, qid)
+		local val = (ok and type(q) == "table") and q or false
+		qoCache[qid] = val
+		return val
+	end
+
+	local function WalkToRoot(qid, depth)
+		if not qid or qid <= 0 or depth > 8 or visited[qid] then return end
+		visited[qid] = true
+		local ok, qo = IsFreshEligible(qid, GetFreshQO(qid) or nil)
+		if not (ok and qo) then return end
+
+		local eligiblePrereqs = {}
+		local seenP = {}
+		if type(qo.preQuestGroup) == "table" then
+			for _, gId in ipairs(qo.preQuestGroup) do
+				local aid = math.abs(gId)
+				if not seenP[aid] and IsFreshEligible(aid, GetFreshQO(aid) or nil) then
+					seenP[aid] = true
+					eligiblePrereqs[#eligiblePrereqs + 1] = aid
+				end
+			end
+		end
+		if type(qo.preQuestSingle) == "table" then
+			local picked = PickFreshSinglePrereq(qo.preQuestSingle)
+			if picked and not seenP[picked] then
+				seenP[picked] = true
+				eligiblePrereqs[#eligiblePrereqs + 1] = picked
+			end
+		end
+
+		if #eligiblePrereqs == 0 then
+			rootIds[qid] = true
+			return
+		end
+
+		local linkedByChain = false
+		for _, pid in ipairs(eligiblePrereqs) do
+			local pq = GetFreshQO(pid)
+			if pq and pq.nextQuestInChain == qid then
+				linkedByChain = true
+			end
+			WalkToRoot(pid, depth + 1)
+		end
+
+		-- Include branching zone follow-ups (like Stone Is Better than Cloth) that
+		-- GetChainFollowUps won't auto-expand via nextQuestInChain.
+		if zoneSet[qid] and not linkedByChain then
+			rootIds[qid] = true
+			rootPrereqs[qid] = eligiblePrereqs
+		end
+	end
+
+	for qid in pairs(zoneSet) do
+		WalkToRoot(qid, 0)
+	end
+
+	for qid in pairs(rootIds) do
+		local qo = GetFreshQO(qid)
+		if qo then
+			local starterPts, starterName = ResolveEntityList(qo.Starts and qo.Starts.NPC, qo.Starts and qo.Starts.GameObject, QuestieDB, ZoneDB)
+			if #starterPts > 0 then
+				local starter = starterPts[1]
+				local turnIn = LocateTurnIn(qid, qo, QuestieDB, ZoneDB, false)
+				if turnIn then
+					local isDungeon, isRaid = DetectInstanceTag(qid, nil, QuestieDB, qo)
+					local objs = {}
+					local vendorReady = false
+					local totalWorkSecs = 25
+					if type(qo.ObjectiveData) == "table" and #qo.ObjectiveData > 0 then
+						local allVendor = true
+						for idx, qObj in ipairs(qo.ObjectiveData) do
+							local reqCount = InferRequiredCount(qo, qObj, QuestieDB)
+							local aObj = AnalyzeObjective(idx, { numRequired = reqCount, numFulfilled = 0, finished = false, text = qObj.Text or "" }, qo, QuestieDB, ZoneDB)
+							if aObj then
+								if #aObj.spawns == 0 and #aObj.vendors == 0 then
+									aObj.spawns = { { map = turnIn.map, x = turnIn.x, y = turnIn.y, pos = turnIn.pos } }
+								end
+								objs[#objs + 1] = aObj
+								totalWorkSecs = totalWorkSecs + (aObj.workSecs or 15)
+								if aObj.kind ~= "vendor" then allVendor = false end
+							end
+						end
+						if #objs > 0 and allVendor then vendorReady = true end
+					end
+
+					local zoneName = QRP.MapName(starter.map)
+					out[#out + 1] = {
+						questID = qid,
+						title = qo.name or ("Quest #" .. tostring(qid)),
+						level = qo.level or 0,
+						header = zoneName,
+						isAvailable = true,
+						isComplete = false,
+						vendorReady = vendorReady,
+						isDungeon = isDungeon,
+						isRaid = isRaid,
+						starter = starter,
+						starterName = starterName,
+						objectives = objs,
+						turnIn = turnIn,
+						workSecs = totalWorkSecs,
+						hasChain = (qo.nextQuestInChain and qo.nextQuestInChain > 0) and true or false,
+						nextQuestInChain = qo.nextQuestInChain,
+						zoneOrSort = qo.zoneOrSort,
+						factionTag = GetQuestFactionTag(qo),
+						prereqQuestIDs = rootPrereqs[qid],
+					}
+				end
+			end
+		end
+	end
+
+	table.sort(out, function(a, b)
+		if a.header ~= b.header then return a.header < b.header end
+		if a.level ~= b.level then return a.level < b.level end
+		return a.title < b.title
+	end)
+
+	freshZoneCache[cacheKey] = out
+	return out
+end
+
 -- Scans Questie's AvailableQuests (__availableQuests) for quests not yet in the player's quest log.
 function QA.ScanAvailableQuests(force, includeInstances)
+	if QRP.freshPreview and QRP.charDB and QRP.charDB.targetZone and not QRP.charDB.targetDungeon then
+		return QA.ScanZoneQuestsFresh(QRP.charDB.targetZone, QRP.db ~= nil and QRP.db.includeOptionalChains == true)
+	end
 	local now = GetTime and GetTime() or 0
 	if not includeInstances and not force and availCache and (now - availCacheAt) < AVAIL_CACHE_TTL then
 		return availCache
@@ -909,12 +1110,14 @@ function QA.GetChainFollowUps(questID, maxDepth, excludeInstances)
 		if seen[nextId] then break end
 		seen[nextId] = true
 
-		-- Skip if already completed or already in quest log
-		if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and QRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, nextId) then
-			break
-		end
-		if C_QuestLog and C_QuestLog.IsOnQuest and QRP.SafeCall(C_QuestLog.IsOnQuest, nextId) then
-			break
+		-- Skip if already completed or already in quest log (ignored in Fresh Preview)
+		if not QRP.freshPreview then
+			if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and QRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, nextId) then
+				break
+			end
+			if C_QuestLog and C_QuestLog.IsOnQuest and QRP.SafeCall(C_QuestLog.IsOnQuest, nextId) then
+				break
+			end
 		end
 		if not IsForeverEligibleQuest(nextId, QuestieDB, QuestieCorrections, excludeInstances, true) then
 			break
@@ -923,9 +1126,11 @@ function QA.GetChainFollowUps(questID, maxDepth, excludeInstances)
 		local nok, nq = pcall(QuestieDB.GetQuest, nextId)
 		if not (nok and type(nq) == "table") then break end
 
-		-- Basic level & instance checks
-		if nq.requiredLevel and nq.requiredLevel > playerLevel then break end
-		if nq.requiredMaxLevel and nq.requiredMaxLevel > 0 and playerLevel > nq.requiredMaxLevel then break end
+		-- Basic level & instance checks (ignored in Fresh Preview)
+		if not QRP.freshPreview then
+			if nq.requiredLevel and nq.requiredLevel > playerLevel then break end
+			if nq.requiredMaxLevel and nq.requiredMaxLevel > 0 and playerLevel > nq.requiredMaxLevel then break end
+		end
 		local isDungeon, isRaid = DetectInstanceTag(nextId, nil, QuestieDB, nq)
 		if excludeInstances and (isDungeon or isRaid) then break end
 
@@ -1237,12 +1442,12 @@ function QA.CollectTownPrepItems(selectedQuests, activeZones, excludeInstances)
 						for childId in pairs(children) do
 							if not seenQuests[childId] then
 								seenQuests[childId] = true
-								local completed = C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and QRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, childId)
+								local completed = (not QRP.freshPreview) and C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and QRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, childId)
 								if not completed and IsForeverEligibleQuest(childId, QuestieDB, QuestieCorrections, excludeInstances, true) then
 									local nok, nq = pcall(QuestieDB.GetQuest, childId)
 									if nok and type(nq) == "table" and not nq.isHidden then
-										local lvlOk = (not nq.requiredLevel or nq.requiredLevel <= playerLevel)
-											and (not nq.requiredMaxLevel or nq.requiredMaxLevel <= 0 or playerLevel <= nq.requiredMaxLevel)
+										local lvlOk = QRP.freshPreview or ((not nq.requiredLevel or nq.requiredLevel <= playerLevel)
+											and (not nq.requiredMaxLevel or nq.requiredMaxLevel <= 0 or playerLevel <= nq.requiredMaxLevel))
 										local isDungeon, isRaid = DetectInstanceTag(childId, nil, QuestieDB)
 										if lvlOk and not (excludeInstances and (isDungeon or isRaid)) then
 											bfsQueue[#bfsQueue + 1] = { id = childId, depth = node.depth + 1 }
@@ -1337,7 +1542,7 @@ function QA.ScanDungeonQuests(dungeon, silent)
 		return preQuests, dungeonPickups
 	end
 
-	local cacheKey = dungeon.key or dungeon.areaId
+	local cacheKey = (QRP.freshPreview and "fresh:" or "") .. tostring(dungeon.key or dungeon.areaId)
 	local now = GetTime and GetTime() or 0
 	local cached = dungeonScanCache[cacheKey]
 	if cached and (now - cached.at) < DUNGEON_CACHE_TTL then
@@ -1540,10 +1745,12 @@ function QA.ScanDungeonQuests(dungeon, silent)
 	-- 3) Any Forever-eligible alternative (for opposite-faction preview).
 	local function PickSinglePrereq(list)
 		if type(list) ~= "table" or #list == 0 then return nil end
-		for _, sId in ipairs(list) do
-			if inLogSet[sId] then return sId end
-			if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and QRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, sId) then
-				return sId
+		if not QRP.freshPreview then
+			for _, sId in ipairs(list) do
+				if inLogSet[sId] then return sId end
+				if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and QRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, sId) then
+					return sId
+				end
 			end
 		end
 		local fallback = nil
@@ -1567,7 +1774,7 @@ function QA.ScanDungeonQuests(dungeon, silent)
 		if not preId or preId <= 0 or depth > 12 or seenPre[preId] then return end
 		seenPre[preId] = true
 
-		local preDone = C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and QRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, preId) or false
+		local preDone = (not QRP.freshPreview) and C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and QRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, preId) or false
 
 		local ok, pq = pcall(QuestieDB.GetQuest, preId)
 		if not (ok and type(pq) == "table" and not pq.isHidden) then return end
@@ -1575,7 +1782,7 @@ function QA.ScanDungeonQuests(dungeon, silent)
 		if pq.zoneOrSort and otherDungeonAreaIds[pq.zoneOrSort] then return end
 		if not IsForeverEligibleQuest(preId, QuestieDB, QuestieCorrections, false, true) then return end
 		local minLvl = pq.requiredLevel or 1
-		local belowLevel = (playerLevel < minLvl)
+		local belowLevel = (not QRP.freshPreview) and (playerLevel < minLvl)
 
 		-- If a prerequisite is itself an uncompleted quest inside THIS dungeon (e.g. Twilight Mementos
 		-- before Lingering Essence), don't emit it as a pre-dungeon task and mark it as an
@@ -1663,7 +1870,7 @@ function QA.ScanDungeonQuests(dungeon, silent)
 
 	local statZone, statDone, statElig, statLvl, statStarter = #candidateIds, 0, 0, 0, 0
 	for _, qid in ipairs(candidateIds) do
-		local completed = C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and QRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, qid) or false
+		local completed = (not QRP.freshPreview) and C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and QRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, qid) or false
 		if completed then statDone = statDone + 1 end
 		if IsForeverEligibleQuest(qid, QuestieDB, QuestieCorrections, false, true)
 			and not (dungeon.excludeQuestIds and dungeon.excludeQuestIds[qid]) then
@@ -1672,8 +1879,8 @@ function QA.ScanDungeonQuests(dungeon, silent)
 			if ok and type(qo) == "table" and not qo.isHidden and MatchesWing(qo) then
 				local minLvl = qo.requiredLevel or 1
 				local maxLvl = qo.requiredMaxLevel or 0
-				local levelOk = (maxLvl <= 0 or playerLevel <= maxLvl)
-				local tooLow = (playerLevel < minLvl)
+				local levelOk = QRP.freshPreview or (maxLvl <= 0 or playerLevel <= maxLvl)
+				local tooLow = (not QRP.freshPreview) and (playerLevel < minLvl)
 				if levelOk then
 					statLvl = statLvl + 1
 					-- Queue prerequisite quests leading up to this dungeon quest (completed ones show grayed out)
