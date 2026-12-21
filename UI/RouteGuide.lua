@@ -528,7 +528,7 @@ function Guide.Refresh()
 
 	guideFrame.Count:SetText(total > 0 and string.format("%d/%d", doneCount, total) or "0/0")
 	local spd, spdLabel = FQRP.Travel.PlayerGroundSpeed()
-	guideFrame.Summary.Eta:SetText(total > 0 and ("ETA: " .. FQRP.FormatTime(remSecs)) or "No route")
+	guideFrame.Summary.Eta:SetText(total > 0 and ("Route ETA: " .. FQRP.FormatTime(remSecs)) or "No route")
 	guideFrame.Summary.Speed:SetText(string.format("%s (%.1f yd/s)", spdLabel or "On foot", spd or 7.0))
 
 	if total == 0 then

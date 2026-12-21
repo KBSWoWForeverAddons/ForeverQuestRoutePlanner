@@ -283,6 +283,12 @@ FQRP.Data.Tier05QuestIds = {
 	[9028] = true, [9029] = true, [9030] = true, [9031] = true, [9032] = true,
 }
 
+-- Optional quests excluded from default zone plans unless "Include optional/long chains" is enabled
+-- (e.g. slow underwater farming or expensive AH-only quests).
+FQRP.Data.OptionalQuestIds = {
+	[705] = true, -- Pearl Diving (9 Blue Pearls)
+}
+
 FQRP.Data.Tier05Keywords = {
 	"an earnest proposition",
 	"supernatural device",
@@ -346,6 +352,44 @@ function FQRP.Data.GetDungeonByAreaId(keyOrAreaId)
 		if d.key == keyOrAreaId or d.areaId == keyOrAreaId then return d end
 	end
 	return nil
+end
+
+local dungeonAreaSet, dungeonQuestSet, dungeonExcludeSet, dungeonNameSet
+
+function FQRP.Data.IsDungeonQuest(questID, zoneOrSort, header)
+	if not dungeonAreaSet then
+		dungeonAreaSet = {}
+		dungeonQuestSet = {}
+		dungeonExcludeSet = {}
+		dungeonNameSet = {}
+		for _, d in ipairs(FQRP.Data.Dungeons) do
+			if type(d.areaId) == "number" then dungeonAreaSet[d.areaId] = true end
+			if type(d.areaIds) == "table" then
+				for _, id in ipairs(d.areaIds) do
+					if type(id) == "number" then dungeonAreaSet[id] = true end
+				end
+			end
+			if type(d.questIds) == "table" then
+				for _, qid in ipairs(d.questIds) do
+					dungeonQuestSet[qid] = true
+				end
+			end
+			if type(d.excludeQuestIds) == "table" then
+				for qid in pairs(d.excludeQuestIds) do
+					dungeonExcludeSet[qid] = true
+				end
+			end
+			if type(d.name) == "string" and d.name ~= "" then
+				local base = d.name:match("^([^:]+)") or d.name
+				dungeonNameSet[base:lower()] = true
+			end
+		end
+	end
+	if questID and dungeonExcludeSet[questID] then return false end
+	if questID and dungeonQuestSet[questID] then return true end
+	if type(zoneOrSort) == "number" and dungeonAreaSet[zoneOrSort] then return true end
+	if type(header) == "string" and header ~= "" and dungeonNameSet[header:lower()] then return true end
+	return false
 end
 
 -- Returns a sorted list of continents with localized zone names.

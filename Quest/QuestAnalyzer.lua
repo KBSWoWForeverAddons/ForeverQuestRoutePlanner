@@ -11,6 +11,8 @@ local availCache = nil
 local availCacheAt = 0
 local dungeonScanCache = {}
 local zoneOrSortIndex = nil
+local questNameIndex = nil
+local manualQuestCache = {}
 local SCAN_CACHE_TTL = 2.0
 local AVAIL_CACHE_TTL = 4.0
 local DUNGEON_CACHE_TTL = 10.0
@@ -171,7 +173,7 @@ local function IsForeverEligibleQuest(qid, QuestieDB, QuestieCorrections, exclud
 		if ok and pvp then return false end
 	end
 
-	-- Exclude dungeon/raid quests using QuestieDB (works even when not in the quest log)
+	-- Exclude dungeon/raid quests using QuestieDB + dungeon catalog (works even when not in the quest log)
 	if excludeInstances then
 		if QuestieDB.IsDungeonQuest then
 			local ok, isDung = pcall(QuestieDB.IsDungeonQuest, qid)
@@ -180,6 +182,14 @@ local function IsForeverEligibleQuest(qid, QuestieDB, QuestieCorrections, exclud
 		if QuestieDB.IsRaidQuest then
 			local ok, isRaid = pcall(QuestieDB.IsRaidQuest, qid)
 			if ok and isRaid then return false end
+		end
+		if FQRP.Data and FQRP.Data.IsDungeonQuest then
+			local zos = nil
+			if QuestieDB.QueryQuestSingle then
+				local zok, z = pcall(QuestieDB.QueryQuestSingle, qid, "zoneOrSort")
+				if zok and type(z) == "number" then zos = z end
+			end
+			if FQRP.Data.IsDungeonQuest(qid, zos) then return false end
 		end
 	end
 
@@ -204,6 +214,7 @@ function QA.ClearCache()
 	availCache = nil
 	availCacheAt = 0
 	wipe(dungeonScanCache)
+	wipe(manualQuestCache)
 end
 
 -- Builds a one-time [zoneOrSort] -> { qid, ... } index so switching dungeons
@@ -271,17 +282,24 @@ local function ExtractSpawnPoints(spawns, ZoneDB, maxPerZone)
 		local mapID = AreaToMap(areaId, ZoneDB)
 		if mapID and type(coords) == "table" then
 			local n = #coords
-			local step = (n > maxPerZone) and math.max(1, math.floor(n / maxPerZone)) or 1
-			local count = 0
-			for idx = 1, n, step do
-				local c = coords[idx]
+			local function PushCoord(c)
 				if type(c) == "table" and type(c[1]) == "number" and type(c[2]) == "number" and c[1] > 0 and c[2] > 0 then
 					local pos = FQRP.Travel.Point(mapID, c[1], c[2])
 					if pos then
 						pts[#pts + 1] = { map = mapID, x = c[1], y = c[2], pos = pos }
-						count = count + 1
-						if count >= maxPerZone then break end
 					end
+				end
+			end
+			if n <= maxPerZone then
+				for idx = 1, n do
+					PushCoord(coords[idx])
+				end
+			elseif maxPerZone == 1 then
+				PushCoord(coords[1])
+			else
+				for k = 0, maxPerZone - 1 do
+					local idx = math.floor(1 + k * (n - 1) / (maxPerZone - 1) + 0.5)
+					PushCoord(coords[idx])
 				end
 			end
 		end
@@ -312,6 +330,19 @@ local NPC_SPAWN_OVERRIDE = {
 	},
 }
 
+local function IsNpcFriendlyToPlayer(npc)
+	if type(npc) ~= "table" then return false end
+	local f = npc.friendlyToFaction
+	if type(f) == "string" and f ~= "" then
+		if f == "AH" then return true end
+		local side = FQRP.PlayerSide()
+		if f == "A" then return side == "Alliance" end
+		if f == "H" then return side == "Horde" end
+		return false
+	end
+	return npc.friendly ~= false
+end
+
 -- Resolves a Questie Finisher / Starter table ({ NPC = {...}, GameObject = {...} })
 local function ResolveEntityList(npcIds, objIds, QuestieDB, ZoneDB, allowOtherFaction)
 	local pts = {}
@@ -321,7 +352,7 @@ local function ResolveEntityList(npcIds, objIds, QuestieDB, ZoneDB, allowOtherFa
 	if QuestieDB and type(npcIds) == "table" then
 		for _, npcId in ipairs(npcIds) do
 			local ok, npc = pcall(QuestieDB.GetNPC, QuestieDB, npcId)
-			if ok and type(npc) == "table" and (allowOtherFaction or npc.friendly ~= false) and npc.spawns then
+			if ok and type(npc) == "table" and (allowOtherFaction or IsNpcFriendlyToPlayer(npc)) and npc.spawns then
 				local ov = NPC_SPAWN_OVERRIDE[npcId]
 				local nPts
 				if ov then
@@ -469,7 +500,7 @@ local function AnalyzeObjective(objIdx, rawObj, qo, QuestieDB, ZoneDB)
 					for _, src in ipairs(item.Sources) do
 						if src.Vendor and src.Id then
 							local nok, npc = pcall(QuestieDB.GetNPC, QuestieDB, src.Id)
-							if nok and type(npc) == "table" and npc.friendly ~= false and npc.spawns then
+							if nok and type(npc) == "table" and IsNpcFriendlyToPlayer(npc) and npc.spawns then
 								local vPts = ExtractSpawnPoints(npc.spawns, ZoneDB, 1)
 								for _, p in ipairs(vPts) do
 									p.npcName = npc.name or "Vendor"
@@ -491,7 +522,7 @@ local function AnalyzeObjective(objIdx, rawObj, qo, QuestieDB, ZoneDB)
 								hasMonsterOrObjectSource = true
 								local nok, npc = pcall(QuestieDB.GetNPC, QuestieDB, src.Id)
 								if nok and type(npc) == "table" and npc.spawns then
-									local nPts = ExtractSpawnPoints(npc.spawns, ZoneDB, 10)
+									local nPts = ExtractSpawnPoints(npc.spawns, ZoneDB, 24)
 									for _, p in ipairs(nPts) do
 										p.label = npc.name
 										if p.map then dropZones[p.map] = true end
@@ -517,7 +548,7 @@ local function AnalyzeObjective(objIdx, rawObj, qo, QuestieDB, ZoneDB)
 									end
 								end
 							end
-							if #spawns >= 30 then break end
+							if #spawns >= 60 then break end
 						end
 						local estKills = math.min(40, math.ceil(rem / math.max(0.10, bestRate)))
 						workSecs = estKills * 12
@@ -527,7 +558,7 @@ local function AnalyzeObjective(objIdx, rawObj, qo, QuestieDB, ZoneDB)
 		elseif qObj.Type == "monster" and qObj.Id then
 			local nok, npc = pcall(QuestieDB.GetNPC, QuestieDB, qObj.Id)
 			if nok and type(npc) == "table" and npc.spawns then
-				local nPts = ExtractSpawnPoints(npc.spawns, ZoneDB, 10)
+				local nPts = ExtractSpawnPoints(npc.spawns, ZoneDB, 24)
 				for _, p in ipairs(nPts) do
 					p.label = npc.name
 					spawns[#spawns + 1] = p
@@ -612,7 +643,7 @@ local function InferRequiredCount(qo, qObj, QuestieDB)
 	return 1
 end
 
-local function DetectInstanceTag(questID, info, QuestieDB)
+local function DetectInstanceTag(questID, info, QuestieDB, qo, header)
 	local isDungeon, isRaid = false, false
 	if C_QuestLog and C_QuestLog.GetQuestTagInfo then
 		local ok, tag = pcall(C_QuestLog.GetQuestTagInfo, questID)
@@ -638,10 +669,26 @@ local function DetectInstanceTag(questID, info, QuestieDB)
 			if ok and r then isRaid = true end
 		end
 	end
+	if not isDungeon and not isRaid and FQRP.Data and FQRP.Data.IsDungeonQuest then
+		local zos = qo and qo.zoneOrSort or nil
+		if type(zos) ~= "number" and QuestieDB and QuestieDB.QueryQuestSingle then
+			local zok, z = pcall(QuestieDB.QueryQuestSingle, questID, "zoneOrSort")
+			if zok and type(z) == "number" then zos = z end
+		end
+		if FQRP.Data.IsDungeonQuest(questID, zos, header) then
+			isDungeon = true
+		end
+	end
 	if not isDungeon and not isRaid and info and info.suggestedGroup and info.suggestedGroup >= 3 then
 		isDungeon = true
 	end
 	return isDungeon, isRaid
+end
+
+function QA.IsInstanceQuest(questID, qo, header)
+	local QuestieDB = GetQuestie()
+	local d, r = DetectInstanceTag(questID, nil, QuestieDB, qo, header)
+	return d or r
 end
 
 function QA.ScanQuestLog(force)
@@ -681,7 +728,7 @@ function QA.ScanQuestLog(force)
 					if ok and type(q) == "table" then qo = q end
 				end
 
-				local isDungeon, isRaid = DetectInstanceTag(qid, info, QuestieDB)
+				local isDungeon, isRaid = DetectInstanceTag(qid, info, QuestieDB, qo, currentHeader)
 				local turnIn = LocateTurnIn(qid, qo, QuestieDB, ZoneDB, complete)
 
 				local incompleteObjs = {}
@@ -772,7 +819,7 @@ function QA.ScanAvailableQuests(force, includeInstances)
 						local starter = starterPts[1]
 						local turnIn = LocateTurnIn(qid, qo, QuestieDB, ZoneDB, false)
 						if turnIn then
-							local isDungeon, isRaid = DetectInstanceTag(qid, nil, QuestieDB)
+							local isDungeon, isRaid = DetectInstanceTag(qid, nil, QuestieDB, qo)
 							local objs = {}
 							local vendorReady = false
 							local totalWorkSecs = 25 -- pickup + hand-in
@@ -879,7 +926,7 @@ function QA.GetChainFollowUps(questID, maxDepth, excludeInstances)
 		-- Basic level & instance checks
 		if nq.requiredLevel and nq.requiredLevel > playerLevel then break end
 		if nq.requiredMaxLevel and nq.requiredMaxLevel > 0 and playerLevel > nq.requiredMaxLevel then break end
-		local isDungeon, isRaid = DetectInstanceTag(nextId, nil, QuestieDB)
+		local isDungeon, isRaid = DetectInstanceTag(nextId, nil, QuestieDB, nq)
 		if excludeInstances and (isDungeon or isRaid) then break end
 
 		-- Starter & Finisher
@@ -1040,10 +1087,52 @@ function QA.CollectTownPrepItems(selectedQuests, activeZones, excludeInstances)
 	local agg = {} -- [itemID] = { itemID, itemName, required, questSet, questOrder }
 	local seenQuests = {}
 
+	local QuestieDB, ZoneDB, _, QuestieCorrections = GetQuestie()
+	local prereqChildrenIndex = nil
+	local function GetPrereqChildren(pid)
+		if not prereqChildrenIndex then
+			prereqChildrenIndex = {}
+			if QuestieDB and QuestieDB.QuestPointers and QuestieDB.QueryQuestSingle then
+				for qid in pairs(QuestieDB.QuestPointers) do
+					local ok1, pqs = pcall(QuestieDB.QueryQuestSingle, qid, "preQuestSingle")
+					if ok1 and type(pqs) == "table" then
+						for _, preId in ipairs(pqs) do
+							if type(preId) == "number" and preId > 0 then
+								prereqChildrenIndex[preId] = prereqChildrenIndex[preId] or {}
+								prereqChildrenIndex[preId][qid] = true
+							end
+						end
+					end
+					local ok2, pqg = pcall(QuestieDB.QueryQuestSingle, qid, "preQuestGroup")
+					if ok2 and type(pqg) == "table" then
+						for _, preId in ipairs(pqg) do
+							if type(preId) == "number" and preId > 0 then
+								prereqChildrenIndex[preId] = prereqChildrenIndex[preId] or {}
+								prereqChildrenIndex[preId][qid] = true
+							end
+						end
+					end
+					local ok3, nxt = pcall(QuestieDB.QueryQuestSingle, qid, "nextQuestInChain")
+					if ok3 and type(nxt) == "number" and nxt > 0 then
+						prereqChildrenIndex[qid] = prereqChildrenIndex[qid] or {}
+						prereqChildrenIndex[qid][nxt] = true
+					end
+				end
+			end
+		end
+		return prereqChildrenIndex[pid]
+	end
+
 	local function ConsiderObjective(obj, questTitle)
 		if not (obj and obj.itemID) then return end
 		local itemID = obj.itemID
 		local itemName = obj.itemName or FQRP.ItemName(itemID)
+		if (not itemName or itemName == "") and QuestieDB and QuestieDB.GetItem then
+			local iok, item = pcall(QuestieDB.GetItem, QuestieDB, itemID)
+			if iok and type(item) == "table" and type(item.name) == "string" and item.name ~= "" then
+				itemName = item.name
+			end
+		end
 		if IsNonTradeableItem(itemID) then return end
 
 		local lowerName = itemName and itemName:lower() or ""
@@ -1098,15 +1187,57 @@ function QA.CollectTownPrepItems(selectedQuests, activeZones, excludeInstances)
 				ConsiderObjective(obj, q.title)
 			end
 		end
-		-- Look ahead in the chain so follow-up items (e.g. Gyrochronatom, Liquid Stone items)
-		-- are included before leaving town.
+		-- Look ahead in the chain (including branching follow-ups like Stone Is Better than Cloth
+		-- for Patterned Bronze Bracers) so all follow-up items are included before leaving town.
 		local followUps = QA.GetChainFollowUps(q.questID, 5, excludeInstances)
+		local bfsQueue = { { id = q.questID, depth = 0 } }
 		for _, cq in ipairs(followUps) do
 			if not seenQuests[cq.questID] then
 				seenQuests[cq.questID] = true
+				bfsQueue[#bfsQueue + 1] = { id = cq.questID, depth = cq.chainDepth or 1 }
 				if cq.objectives then
 					for _, obj in ipairs(cq.objectives) do
 						ConsiderObjective(obj, cq.title)
+					end
+				end
+			end
+		end
+
+		if QuestieDB then
+			local playerLevel = (UnitLevel and UnitLevel("player")) or 60
+			local head = 1
+			while head <= #bfsQueue do
+				local node = bfsQueue[head]
+				head = head + 1
+				if node.depth < 5 then
+					local children = GetPrereqChildren(node.id)
+					if children then
+						for childId in pairs(children) do
+							if not seenQuests[childId] then
+								seenQuests[childId] = true
+								local completed = C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and FQRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, childId)
+								if not completed and IsForeverEligibleQuest(childId, QuestieDB, QuestieCorrections, excludeInstances, true) then
+									local nok, nq = pcall(QuestieDB.GetQuest, childId)
+									if nok and type(nq) == "table" and not nq.isHidden then
+										local lvlOk = (not nq.requiredLevel or nq.requiredLevel <= playerLevel)
+											and (not nq.requiredMaxLevel or nq.requiredMaxLevel <= 0 or playerLevel <= nq.requiredMaxLevel)
+										local isDungeon, isRaid = DetectInstanceTag(childId, nil, QuestieDB)
+										if lvlOk and not (excludeInstances and (isDungeon or isRaid)) then
+											bfsQueue[#bfsQueue + 1] = { id = childId, depth = node.depth + 1 }
+											if type(nq.ObjectiveData) == "table" then
+												for idx, qObj in ipairs(nq.ObjectiveData) do
+													local reqCount = InferRequiredCount(nq, qObj, QuestieDB)
+													local aObj = AnalyzeObjective(idx, { numRequired = reqCount, numFulfilled = 0, finished = false, text = qObj.Text or "" }, nq, QuestieDB, ZoneDB)
+													if aObj then
+														ConsiderObjective(aObj, nq.name or ("Quest #" .. tostring(childId)))
+													end
+												end
+											end
+										end
+									end
+								end
+							end
+						end
 					end
 				end
 			end
@@ -1622,4 +1753,252 @@ function QA.DiagnoseDungeon(dungeon)
 		FQRP.Print("  Q %d: ok=%s zos=%s elig=%s npc=%s pts=%d (%s)",
 			qid, tostring(ok), tostring(zos), tostring(elig), tostring(npcId), sPts and #sPts or 0, tostring(sName))
 	end
+end
+
+-- Lazily builds a [i] = { id, name, lower } index of non-hidden, non-blacklisted
+-- QuestieDB quests so typing in the search bar is fast.
+local function GetQuestNameIndex(QuestieDB, QuestieCorrections)
+	if questNameIndex and #questNameIndex > 0 then return questNameIndex end
+	if not (QuestieDB and QuestieDB.QuestPointers) then return nil end
+	local idx = {}
+	for qid in pairs(QuestieDB.QuestPointers) do
+		if type(qid) == "number" then
+			local hidden = QuestieCorrections and type(QuestieCorrections.hiddenQuests) == "table" and QuestieCorrections.hiddenQuests[qid]
+			local blacklisted = type(QuestieDB.autoBlacklist) == "table" and QuestieDB.autoBlacklist[qid]
+			if not hidden and not blacklisted then
+				local qName = nil
+				if QuestieDB.QueryQuestSingle then
+					local nok, n = pcall(QuestieDB.QueryQuestSingle, qid, "name")
+					if nok and type(n) == "string" and n ~= "" then qName = n end
+				end
+				if not qName and QuestieDB.GetQuest then
+					local qok, qt = pcall(QuestieDB.GetQuest, qid)
+					if qok and type(qt) == "table" and type(qt.name) == "string" and qt.name ~= "" then
+						qName = qt.name
+					end
+				end
+				if qName then
+					idx[#idx + 1] = { id = qid, name = qName, lower = qName:lower() }
+				end
+			end
+		end
+	end
+	if #idx > 0 then
+		questNameIndex = idx
+	end
+	return idx
+end
+
+-- Builds a full quest descriptor (pickup + objectives + turn-in) for any QuestieDB questID
+-- so a player can manually add a quest that is not in their quest log.
+function QA.BuildQuestByID(qid)
+	if type(qid) ~= "number" then return nil end
+	local cached = manualQuestCache[qid]
+	if cached ~= nil then
+		return (cached ~= false) and cached or nil
+	end
+
+	local QuestieDB, ZoneDB = GetQuestie()
+	if not (QuestieDB and QuestieDB.GetQuest) then return nil end
+	local ok, qo = pcall(QuestieDB.GetQuest, qid)
+	if not (ok and type(qo) == "table") then
+		manualQuestCache[qid] = false
+		return nil
+	end
+
+	local starterPts, starterName = ResolveEntityList(qo.Starts and qo.Starts.NPC, qo.Starts and qo.Starts.GameObject, QuestieDB, ZoneDB)
+	if #starterPts == 0 and qo.Starts and type(qo.Starts.Item) == "table" and qo.Starts.Item[1] then
+		local itemId = qo.Starts.Item[1]
+		local iok, item = false, nil
+		if QuestieDB.GetItem then
+			iok, item = pcall(QuestieDB.GetItem, QuestieDB, itemId)
+		end
+		if iok and type(item) == "table" then
+			local iPts, iName = ResolveEntityList(item.npcDrops, item.objectDrops, QuestieDB, ZoneDB)
+			if #iPts > 0 then
+				starterPts = iPts
+				starterName = string.format("%s (%s)", item.name or "Item", iName or "Drop")
+			end
+		end
+	end
+
+	local starter = starterPts[1]
+	local turnIn = LocateTurnIn(qid, qo, QuestieDB, ZoneDB, false)
+	if not turnIn and starter and starter.pos then
+		turnIn = {
+			map = starter.map,
+			x = starter.x,
+			y = starter.y,
+			pos = starter.pos,
+			zoneName = FQRP.MapName(starter.map),
+			npcName = starterName,
+		}
+	end
+	if not (turnIn and turnIn.pos) then
+		manualQuestCache[qid] = false
+		return nil
+	end
+
+	local isDungeon, isRaid = DetectInstanceTag(qid, nil, QuestieDB, qo)
+	local objs = {}
+	local vendorReady = false
+	local totalWorkSecs = 25 -- pickup + hand-in
+	if type(qo.ObjectiveData) == "table" and #qo.ObjectiveData > 0 then
+		local allVendor = true
+		for idx, qObj in ipairs(qo.ObjectiveData) do
+			local reqCount = InferRequiredCount(qo, qObj, QuestieDB)
+			local aObj = AnalyzeObjective(idx, { numRequired = reqCount, numFulfilled = 0, finished = false, text = qObj.Text or "" }, qo, QuestieDB, ZoneDB)
+			if aObj then
+				if #aObj.spawns == 0 and #aObj.vendors == 0 then
+					aObj.spawns = { { map = turnIn.map, x = turnIn.x, y = turnIn.y, pos = turnIn.pos } }
+				end
+				objs[#objs + 1] = aObj
+				totalWorkSecs = totalWorkSecs + (aObj.workSecs or 15)
+				if aObj.kind ~= "vendor" then allVendor = false end
+			end
+		end
+		if #objs > 0 and allVendor then vendorReady = true end
+	end
+
+	local zoneName = (starter and starter.map and FQRP.MapName(starter.map))
+		or (turnIn.map and FQRP.MapName(turnIn.map))
+		or "Quest Database"
+
+	local desc = {
+		questID = qid,
+		title = qo.name or ("Quest #" .. tostring(qid)),
+		level = qo.level or 0,
+		header = zoneName,
+		isAvailable = true,
+		isManual = true,
+		isComplete = false,
+		vendorReady = vendorReady,
+		isDungeon = isDungeon,
+		isRaid = isRaid,
+		starter = starter,
+		starterName = starterName,
+		objectives = objs,
+		turnIn = turnIn,
+		workSecs = totalWorkSecs,
+		hasChain = (qo.nextQuestInChain and qo.nextQuestInChain > 0) and true or false,
+		nextQuestInChain = qo.nextQuestInChain,
+		zoneOrSort = qo.zoneOrSort,
+		factionTag = GetQuestFactionTag(qo),
+	}
+	manualQuestCache[qid] = desc
+	return desc
+end
+
+-- Fast lightweight search across QuestieDB by quest name substring or numeric ID.
+-- Returns: results, status ("ok" | "short" | "no_questie" | "loading")
+function QA.SearchQuests(query, limit)
+	limit = limit or 25
+	local trimmed = (tostring(query or "")):gsub("^%s+", ""):gsub("%s+$", "")
+	local qLower = trimmed:lower()
+	local idQuery = tonumber(trimmed:match("^#?(%d+)$"))
+	if not idQuery and #qLower < 2 then
+		return {}, "short"
+	end
+
+	local QuestieDB, ZoneDB, AvailableQuests, QuestieCorrections = GetQuestie()
+	if not QuestieDB then
+		return {}, "no_questie"
+	end
+	if Questie and Questie.started == false then
+		return {}, "loading"
+	end
+
+	local idx = GetQuestNameIndex(QuestieDB, QuestieCorrections)
+	if not idx or #idx == 0 then
+		return {}, "loading"
+	end
+
+	local raw = {}
+	for i = 1, #idx do
+		local entry = idx[i]
+		local rank = nil
+		if idQuery and entry.id == idQuery then
+			rank = 1
+		elseif entry.lower == qLower then
+			rank = 1
+		elseif entry.lower:sub(1, #qLower) == qLower then
+			rank = 2
+		elseif entry.lower:find(qLower, 1, true) then
+			rank = 3
+		end
+		if rank then
+			raw[#raw + 1] = { id = entry.id, name = entry.name, rank = rank }
+		end
+	end
+
+	table.sort(raw, function(a, b)
+		if a.rank ~= b.rank then return a.rank < b.rank end
+		return a.name < b.name
+	end)
+
+	local playerSide = FQRP.PlayerSide()
+	local availTbl = AvailableQuests and type(AvailableQuests.__availableQuests) == "table" and AvailableQuests.__availableQuests or nil
+	local results = {}
+	local maxInspect = math.min(#raw, 80)
+
+	for i = 1, maxInspect do
+		local cand = raw[i]
+		local qid = cand.id
+		local skip = false
+		if QuestieDB.IsRuneAndShouldBeHidden then
+			local rok, isHiddenRune = pcall(QuestieDB.IsRuneAndShouldBeHidden, qid)
+			if rok and isHiddenRune then skip = true end
+		end
+		if not skip then
+			local ok, qo = pcall(QuestieDB.GetQuest, qid)
+			if ok and type(qo) == "table" and not qo.isHidden then
+				local fTag = GetQuestFactionTag(qo)
+				if fTag == nil or fTag == playerSide then
+					local zoneName = nil
+					if type(qo.zoneOrSort) == "number" and qo.zoneOrSort > 0 then
+						local mapID = AreaToMap(qo.zoneOrSort, ZoneDB)
+						if mapID then
+							zoneName = FQRP.MapName(mapID)
+						elseif FQRP.Data and FQRP.Data.GetDungeonByAreaId then
+							local d = FQRP.Data.GetDungeonByAreaId(qo.zoneOrSort)
+							if d and d.name then zoneName = d.name end
+						end
+					end
+					if not zoneName then zoneName = "Quest Database" end
+
+					local isInLog = (C_QuestLog and C_QuestLog.IsOnQuest and FQRP.SafeCall(C_QuestLog.IsOnQuest, qid)) and true or false
+					local isCompleted = (C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and FQRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, qid)) and true or false
+					local isAvailable = (availTbl and availTbl[qid] == true) and true or false
+					local isDungeon, isRaid = DetectInstanceTag(qid, nil, QuestieDB)
+
+					results[#results + 1] = {
+						questID = qid,
+						title = qo.name or cand.name,
+						level = qo.level or 0,
+						header = zoneName,
+						rank = cand.rank,
+						isDbResult = true,
+						isInLog = isInLog,
+						isCompleted = isCompleted,
+						isAvailable = isAvailable,
+						isDungeon = isDungeon,
+						isRaid = isRaid,
+						hasChain = (qo.nextQuestInChain and qo.nextQuestInChain > 0) and true or false,
+						zoneOrSort = qo.zoneOrSort,
+						factionTag = fTag,
+					}
+					if #results >= limit then break end
+				end
+			end
+		end
+	end
+
+	table.sort(results, function(a, b)
+		if a.isCompleted ~= b.isCompleted then return not a.isCompleted end
+		if a.rank ~= b.rank then return a.rank < b.rank end
+		if a.level ~= b.level then return a.level < b.level end
+		return a.title < b.title
+	end)
+
+	return results, "ok"
 end

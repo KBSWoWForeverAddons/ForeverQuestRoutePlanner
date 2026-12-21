@@ -20,20 +20,55 @@ end
 function Planner.SetSelected(questID, enabled)
 	if not (FQRP.charDB and type(questID) == "number") then return end
 	FQRP.charDB.selectedQuests = FQRP.charDB.selectedQuests or {}
+	FQRP.charDB.deselectedQuests = FQRP.charDB.deselectedQuests or {}
 	if enabled then
 		FQRP.charDB.selectedQuests[questID] = true
+		FQRP.charDB.deselectedQuests[questID] = nil
 	else
 		FQRP.charDB.selectedQuests[questID] = nil
+		FQRP.charDB.deselectedQuests[questID] = true
+		if FQRP.charDB.expectedChainQuests then
+			FQRP.charDB.expectedChainQuests[questID] = nil
+		end
 		if FQRP.charDB.deferredQuests then
 			FQRP.charDB.deferredQuests[questID] = nil
+		end
+		if FQRP.charDB.manualQuests then
+			FQRP.charDB.manualQuests[questID] = nil
 		end
 	end
 	planDirty = true
 end
 
+function Planner.AddManualQuest(questID)
+	if not (FQRP.charDB and type(questID) == "number") then
+		return false, "Invalid quest ID."
+	end
+	if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and FQRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, questID) then
+		return false, "You have already completed this quest."
+	end
+	if C_QuestLog and C_QuestLog.IsOnQuest and FQRP.SafeCall(C_QuestLog.IsOnQuest, questID) then
+		Planner.SetSelected(questID, true)
+		return true
+	end
+	local desc = FQRP.QuestAnalyzer and FQRP.QuestAnalyzer.BuildQuestByID and FQRP.QuestAnalyzer.BuildQuestByID(questID)
+	if not desc then
+		return false, "No location data found for this quest."
+	end
+	FQRP.charDB.manualQuests = FQRP.charDB.manualQuests or {}
+	FQRP.charDB.selectedQuests = FQRP.charDB.selectedQuests or {}
+	FQRP.charDB.deselectedQuests = FQRP.charDB.deselectedQuests or {}
+	FQRP.charDB.manualQuests[questID] = true
+	FQRP.charDB.selectedQuests[questID] = true
+	FQRP.charDB.deselectedQuests[questID] = nil
+	planDirty = true
+	return true, desc.title
+end
+
 function Planner.SelectAll(quests)
 	if not FQRP.charDB then return end
 	FQRP.charDB.selectedQuests = FQRP.charDB.selectedQuests or {}
+	if FQRP.charDB.deselectedQuests then wipe(FQRP.charDB.deselectedQuests) end
 	local excl = FQRP.db and FQRP.db.excludeInstances
 	for _, q in ipairs(quests or FQRP.QuestAnalyzer.ScanQuestLog()) do
 		if not (excl and (q.isDungeon or q.isRaid)) then
@@ -46,10 +81,16 @@ end
 function Planner.SelectNone()
 	if not FQRP.charDB then return end
 	wipe(FQRP.charDB.selectedQuests)
+	if FQRP.charDB.deselectedQuests then wipe(FQRP.charDB.deselectedQuests) end
 	if FQRP.charDB.deferredQuests then wipe(FQRP.charDB.deferredQuests) end
 	if FQRP.charDB.skippedOptionals then wipe(FQRP.charDB.skippedOptionals) end
+	if FQRP.charDB.manualQuests then wipe(FQRP.charDB.manualQuests) end
 	FQRP.charDB.targetZone = nil
 	FQRP.charDB.targetDungeon = nil
+	FQRP.charDB.routeStarted = false
+	if FQRP.RouteGuide and FQRP.RouteGuide.Hide then
+		FQRP.RouteGuide.Hide()
+	end
 	planDirty = true
 end
 
@@ -60,6 +101,9 @@ end
 -- (like Pearl Diving or Myzrael) while keeping direct lead-ins on the way in.
 local function QuestMatchesZone(q, targetMapID, excludeInstances, targetZoneNameLower, includeOptionalChains)
 	if not (q and targetMapID) then return false end
+	if not includeOptionalChains and FQRP.Data and FQRP.Data.OptionalQuestIds and FQRP.Data.OptionalQuestIds[q.questID] then
+		return false
+	end
 	if q.turnIn and q.turnIn.map == targetMapID then return true end
 	if q.starter and q.starter.map == targetMapID then return true end
 
@@ -117,8 +161,10 @@ function Planner.PlanForZone(mapID)
 	local targetZoneNameLower = (type(targetZoneName) == "string" and targetZoneName ~= "") and targetZoneName:lower() or nil
 
 	wipe(FQRP.charDB.selectedQuests)
+	if FQRP.charDB.deselectedQuests then wipe(FQRP.charDB.deselectedQuests) end
 	if FQRP.charDB.deferredQuests then wipe(FQRP.charDB.deferredQuests) end
 	if FQRP.charDB.skippedOptionals then wipe(FQRP.charDB.skippedOptionals) end
+	if FQRP.charDB.manualQuests then wipe(FQRP.charDB.manualQuests) end
 	if FQRP.charDB.manualSteps then wipe(FQRP.charDB.manualSteps) end
 	FQRP.charDB.targetZone = mapID
 	FQRP.charDB.targetDungeon = nil
@@ -164,8 +210,10 @@ function Planner.PlanForDungeon(dungeon)
 	if not (FQRP.charDB and type(dungeon) == "table" and dungeon.areaId) then return 0 end
 
 	wipe(FQRP.charDB.selectedQuests)
+	if FQRP.charDB.deselectedQuests then wipe(FQRP.charDB.deselectedQuests) end
 	if FQRP.charDB.deferredQuests then wipe(FQRP.charDB.deferredQuests) end
 	if FQRP.charDB.skippedOptionals then wipe(FQRP.charDB.skippedOptionals) end
+	if FQRP.charDB.manualQuests then wipe(FQRP.charDB.manualQuests) end
 	if FQRP.charDB.manualSteps then wipe(FQRP.charDB.manualSteps) end
 	FQRP.charDB.targetZone = nil
 	FQRP.charDB.targetDungeon = dungeon.key or dungeon.areaId
@@ -287,8 +335,10 @@ local function EvaluateChainFollowUp(curPt, cq, nextSelectedTravel, teleports, u
 		for k, v in pairs(usedTeleports) do simUsed[k] = v end
 	end
 
-	-- 1. Pickup if not same NPC
-	if not cq.sameStarterNPC and cq.starter and cq.starter.pos then
+	-- 1. Pickup if not same NPC (or if deferring out-of-zone turn-in to tasks)
+	local sameZone = (cq.turnIn.map == curPt.map)
+	local deferToTasks = (not sameZone) and hasRemainingInZone and cq.starter and cq.starter.map == curPt.map
+	if (not cq.sameStarterNPC or deferToTasks) and cq.starter and cq.starter.pos then
 		local tPick, tpPick = BestLegTime(simPt, cq.starter.pos, teleports, simUsed)
 		if tpPick and (tpPick.cd or 0) > 0 and tpPick.key then simUsed[tpPick.key] = true end
 		chainTravel = chainTravel + tPick
@@ -357,17 +407,19 @@ local function EvaluateChainFollowUp(curPt, cq, nextSelectedTravel, teleports, u
 	}
 
 	-- Efficiency check:
-	-- Same zone as current turn-in, OR total chain travel (plus return cost if leaving a zone
-	-- that still has remaining tasks) is faster than (or within 15% of) the next selected quest,
-	-- OR quick local follow-up (<= 120s travel).
-	local sameZone = (cq.turnIn.map == curPt.map)
+	-- Same zone as current turn-in, OR starts in current zone (so in-zone steps run now and
+	-- out-of-zone turn-in is deferred until leaving the zone), OR total chain travel + return
+	-- cost is faster than (or within 15% of) the next selected quest / <= 120s.
 	local returnPenalty = (not sameZone and hasRemainingInZone) and BestLegTime(cq.turnIn.pos, curPt, teleports, simUsed) or 0
+	if deferToTasks then
+		return true, steps, cq.turnIn.pos, simUsed, true
+	end
 	local efficient = sameZone or ((chainTravel + returnPenalty) <= math.max(120, nextSelectedTravel * 1.15))
 	if not efficient then
 		return false
 	end
 
-	return true, steps, cq.turnIn.pos, simUsed
+	return true, steps, cq.turnIn.pos, simUsed, false
 end
 
 function Planner.Recompute(force)
@@ -399,6 +451,41 @@ function Planner.Recompute(force)
 	else
 		availQuests = FQRP.QuestAnalyzer.ScanAvailableQuests and FQRP.QuestAnalyzer.ScanAvailableQuests(force, false) or {}
 	end
+	if FQRP.charDB and FQRP.charDB.manualQuests and next(FQRP.charDB.manualQuests) then
+		local seenAvail = {}
+		for _, q in ipairs(availQuests) do seenAvail[q.questID] = true end
+		FQRP.charDB.selectedQuests = FQRP.charDB.selectedQuests or {}
+		local deselected = FQRP.charDB.deselectedQuests or {}
+		local toClear = {}
+		for qid in pairs(FQRP.charDB.manualQuests) do
+			local completed = C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and FQRP.SafeCall(C_QuestLog.IsQuestFlaggedCompleted, qid)
+			if completed then
+				toClear[#toClear + 1] = qid
+				FQRP.charDB.selectedQuests[qid] = nil
+			elseif inLogSet[qid] then
+				toClear[#toClear + 1] = qid
+				if not deselected[qid] then
+					FQRP.charDB.selectedQuests[qid] = true
+				end
+			else
+				if not deselected[qid] then
+					FQRP.charDB.selectedQuests[qid] = true
+				end
+				if not seenAvail[qid] then
+					local desc = FQRP.QuestAnalyzer.BuildQuestByID and FQRP.QuestAnalyzer.BuildQuestByID(qid)
+					if desc then
+						seenAvail[qid] = true
+						availQuests[#availQuests + 1] = desc
+					else
+						toClear[#toClear + 1] = qid
+					end
+				end
+			end
+		end
+		for _, qid in ipairs(toClear) do
+			FQRP.charDB.manualQuests[qid] = nil
+		end
+	end
 	local playerSideTag = (FQRP.PlayerSide() == "Horde") and "H" or "A"
 	local viewingOtherFactionDungeon = (dungeonObj and dungeonObj.side and dungeonObj.side ~= "AH" and dungeonObj.side ~= playerSideTag) and true or false
 	local startPt, teleports
@@ -426,15 +513,51 @@ function Planner.Recompute(force)
 	local includeTownPrep = (FQRP.db == nil) or (FQRP.db.includeTownPrep ~= false)
 	local targetZone = FQRP.charDB and FQRP.charDB.targetZone or nil
 
-	-- Auto-select any chain follow-up quest that was unlocked by a previously selected quest
+	-- Auto-select any chain follow-up quest that was unlocked by a previously selected quest,
+	-- and any newly available quests starting in targetZone (respecting manual deselections).
 	if FQRP.charDB then
 		FQRP.charDB.selectedQuests = FQRP.charDB.selectedQuests or {}
+		FQRP.charDB.deselectedQuests = FQRP.charDB.deselectedQuests or {}
 		FQRP.charDB.expectedChainQuests = FQRP.charDB.expectedChainQuests or {}
+		local deselected = FQRP.charDB.deselectedQuests
 		if includeChains then
+			if excludeInstances and FQRP.QuestAnalyzer and FQRP.QuestAnalyzer.IsInstanceQuest then
+				for qid in pairs(FQRP.charDB.expectedChainQuests) do
+					if FQRP.QuestAnalyzer.IsInstanceQuest(qid) then
+						FQRP.charDB.expectedChainQuests[qid] = nil
+					end
+				end
+			end
 			for _, q in ipairs(quests) do
-				if FQRP.charDB.expectedChainQuests[q.questID] then
+				if FQRP.charDB.expectedChainQuests[q.questID] and not deselected[q.questID] then
+					if excludeInstances and (q.isDungeon or q.isRaid) then
+						FQRP.charDB.expectedChainQuests[q.questID] = nil
+					else
+						FQRP.charDB.selectedQuests[q.questID] = true
+						FQRP.charDB.expectedChainQuests[q.questID] = nil
+					end
+				end
+			end
+			for _, q in ipairs(availQuests) do
+				if FQRP.charDB.expectedChainQuests[q.questID] and not deselected[q.questID] then
+					if excludeInstances and (q.isDungeon or q.isRaid) then
+						FQRP.charDB.expectedChainQuests[q.questID] = nil
+					else
+						FQRP.charDB.selectedQuests[q.questID] = true
+						FQRP.charDB.expectedChainQuests[q.questID] = nil
+					end
+				end
+			end
+		end
+		if targetZone and not targetDungeon then
+			local includeOpt = (FQRP.db ~= nil and FQRP.db.includeOptionalChains == true)
+			local optIds = FQRP.Data and FQRP.Data.OptionalQuestIds
+			for _, q in ipairs(availQuests) do
+				if not (q.isDungeon or q.isRaid)
+					and not deselected[q.questID]
+					and q.starter and q.starter.map == targetZone
+					and (includeOpt or not (optIds and optIds[q.questID])) then
 					FQRP.charDB.selectedQuests[q.questID] = true
-					FQRP.charDB.expectedChainQuests[q.questID] = nil
 				end
 			end
 		end
@@ -461,16 +584,24 @@ function Planner.Recompute(force)
 	local selectedQuestObjs = {}
 	if targetZone then activeZones[targetZone] = true end
 
+	local function IsExcludedInstance(q)
+		if not (excludeInstances and (q.isDungeon or q.isRaid)) then return false end
+		if FQRP.charDB and FQRP.charDB.manualQuests and FQRP.charDB.manualQuests[q.questID] then
+			return false
+		end
+		return true
+	end
+
 	-- Collect selected quest objects first so we can identify town-prep items (craft/AH)
 	-- before emitting in-zone farm objectives.
 	for _, q in ipairs(quests) do
-		if Planner.IsSelected(q.questID) and q.turnIn and q.turnIn.pos then
+		if Planner.IsSelected(q.questID) and not IsExcludedInstance(q) and q.turnIn and q.turnIn.pos then
 			selectedQuestObjs[#selectedQuestObjs + 1] = q
 			if q.turnIn.map then activeZones[q.turnIn.map] = true end
 		end
 	end
 	for _, q in ipairs(availQuests) do
-		if Planner.IsSelected(q.questID) and q.turnIn and q.turnIn.pos then
+		if Planner.IsSelected(q.questID) and not IsExcludedInstance(q) and q.turnIn and q.turnIn.pos then
 			selectedQuestObjs[#selectedQuestObjs + 1] = q
 			if q.turnIn.map then activeZones[q.turnIn.map] = true end
 			if q.starter and q.starter.map then activeZones[q.starter.map] = true end
@@ -483,9 +614,13 @@ function Planner.Recompute(force)
 	end
 
 	local function AddQuestTasks(q)
-		if not (Planner.IsSelected(q.questID) and q.turnIn and q.turnIn.pos) then return end
+		if not (Planner.IsSelected(q.questID) and not IsExcludedInstance(q) and q.turnIn and q.turnIn.pos) then return end
 		if includeChains and q.nextQuestInChain and q.nextQuestInChain > 0 and FQRP.charDB and FQRP.charDB.expectedChainQuests then
-			FQRP.charDB.expectedChainQuests[q.nextQuestInChain] = true
+			local nextIsInstance = excludeInstances and FQRP.QuestAnalyzer and FQRP.QuestAnalyzer.IsInstanceQuest
+				and FQRP.QuestAnalyzer.IsInstanceQuest(q.nextQuestInChain)
+			if not nextIsInstance then
+				FQRP.charDB.expectedChainQuests[q.nextQuestInChain] = true
+			end
 		end
 		selectedCount = selectedCount + 1
 		if q.turnIn.map then activeZones[q.turnIn.map] = true end
@@ -743,7 +878,7 @@ function Planner.Recompute(force)
 
 	local function IsTaskUnlocked(t)
 		local needPickup = (pickupRemaining[t.questID] or 0) > 0
-		if t.kind == "pickup" then
+		if t.kind == "pickup" or t.kind == "chainPickup" then
 			if t.prereqQuestIDs then
 				for _, pid in ipairs(t.prereqQuestIDs) do
 					if pendingTurnin[pid] then
@@ -752,9 +887,9 @@ function Planner.Recompute(force)
 				end
 			end
 			return true
-		elseif t.kind == "buy" or t.kind == "objective" or t.kind == "book" then
+		elseif t.kind == "buy" or t.kind == "objective" or t.kind == "book" or t.kind == "chainBuy" or t.kind == "chainObjective" then
 			return not needPickup
-		elseif t.kind == "turnin" then
+		elseif t.kind == "turnin" or t.kind == "chainTurnin" then
 			return (not needPickup) and (prereqRemaining[t.questID] or 0) <= 0
 		end
 		return false
@@ -765,13 +900,72 @@ function Planner.Recompute(force)
 	local deferred = (FQRP.charDB and FQRP.charDB.deferredQuests) or {}
 	local usedTeleports = {}
 
+	-- Precompute overlapping objective -> unpicked-up quest pickup links so we don't
+	-- send the player to grind mobs (e.g. Rock Elementals for Badlands Reagent Run)
+	-- before picking up another in-zone quest at the same mobs (e.g. Study of the Elements).
+	local pickupByQuest = {}
+	for _, t in ipairs(tasks) do
+		if (t.kind == "pickup" or t.kind == "chainPickup") and t.questID
+			and not (t.isCompletedByPlayer or t.isOptionalLong or t.isOtherFaction) then
+			pickupByQuest[t.questID] = t
+		end
+	end
+	local overlapPickups = {}
+	local function CandidatesOverlap(candsA, candsB)
+		if not (candsA and candsB) then return false end
+		local maxA = math.min(#candsA, 30)
+		local maxB = math.min(#candsB, 30)
+		for i = 1, maxA do
+			local a = candsA[i]
+			if a.map and a.x and a.y then
+				for j = 1, maxB do
+					local b = candsB[j]
+					if b.map == a.map and b.x and b.y then
+						local dx = a.x - b.x
+						local dy = a.y - b.y
+						if (dx * dx + dy * dy) <= 196 then -- within ~14 map units
+							return true
+						end
+					end
+				end
+			end
+		end
+		return false
+	end
+	for _, t in ipairs(tasks) do
+		if (t.kind == "objective" or t.kind == "chainObjective") and t.candidates then
+			for _, other in ipairs(tasks) do
+				if other ~= t and other.questID and other.questID ~= t.questID
+					and (other.kind == "objective" or other.kind == "chainObjective") and other.candidates then
+					local p = pickupByQuest[other.questID]
+					if p and CandidatesOverlap(t.candidates, other.candidates) then
+						overlapPickups[t] = overlapPickups[t] or {}
+						overlapPickups[t][#overlapPickups[t] + 1] = p
+					end
+				end
+			end
+		end
+	end
+
+	local function IsDeferredNow(t)
+		if not (t.questID and deferred[t.questID]) then return false end
+		-- If the player is already in an out-of-zone turn-in's zone (e.g., Loch Modan
+		-- after turning in Badlands Reagent Run), allow turning in deferred quests there
+		-- instead of making a second trip later.
+		if (t.kind == "turnin" or t.kind == "chainTurnin") and curPt and curPt.map and t.pos and t.pos.map == curPt.map
+			and (not targetZone or curPt.map ~= targetZone) then
+			return false
+		end
+		return true
+	end
+
 	while remaining > 0 do
 		-- Check if any non-deferred unlocked task exists; if so, deferring pushes deferred quests to the end
 		local hasNonDeferred = false
 		for _, t in ipairs(tasks) do
 			if not t.done then
 				local unlocked = IsTaskUnlocked(t)
-				if unlocked and not (t.questID and deferred[t.questID]) then
+				if unlocked and not IsDeferredNow(t) then
 					hasNonDeferred = true
 					break
 				end
@@ -783,7 +977,7 @@ function Planner.Recompute(force)
 			for _, t in ipairs(tasks) do
 				if not t.done then
 					local unlocked = IsTaskUnlocked(t)
-					if unlocked and (not hasNonDeferred or not (t.questID and deferred[t.questID])) then
+					if unlocked and (not hasNonDeferred or not IsDeferredNow(t)) then
 						if t.pos and t.pos.map == curPt.map then
 							hasSameZoneTask = true
 							break
@@ -809,10 +1003,10 @@ function Planner.Recompute(force)
 		for i, t in ipairs(tasks) do
 			if not t.done then
 				local unlocked = IsTaskUnlocked(t)
-				if unlocked and (not hasNonDeferred or not (t.questID and deferred[t.questID])) then
+				if unlocked and (not hasNonDeferred or not IsDeferredNow(t)) then
 					local cand, legTime, legTp
 					if t.candidates then
-						local aw = (t.kind == "buy") and 0.65 or 0.10
+						local aw = (t.kind == "buy") and 0.65 or 0.30
 						cand, legTime, legTp = PickBestCandidate(curPt, t.candidates, t.anchorPos, teleports, aw, usedTeleports)
 					else
 						legTime, legTp = BestLegTime(curPt, t.pos, teleports, usedTeleports)
@@ -830,10 +1024,28 @@ function Planner.Recompute(force)
 						end
 						returnPenalty = BestLegTime(resolvedPos, curPt, teleports, retUsed)
 					end
-					-- Total time for this step; slight preference for finishing an in-zone turn-in
-					local score = legTime + returnPenalty + (t.workSecs or 15)
-					if t.kind == "turnin" and curPt and t.map == curPt.map then
-						score = score - 10
+					-- Penalize grinding an objective if an unlocked in-zone quest sharing the same
+					-- spot hasn't been picked up yet (prevents grinding the same mobs twice).
+					local overlapPenalty = 0
+					local oList = overlapPickups[t]
+					if oList and curPt and curPt.map then
+						for _, p in ipairs(oList) do
+							if not p.done and IsTaskUnlocked(p) and not (p.questID and deferred[p.questID])
+								and p.pos and p.pos.map == curPt.map then
+								overlapPenalty = 300
+								break
+							end
+						end
+					end
+					-- Pure travel/penalty score so fixed workSecs never distorts ordering;
+					-- prefer same-zone pickups (grab quests on the way) and turn-ins.
+					local score = legTime + returnPenalty + overlapPenalty
+					if curPt and resolvedPos and resolvedPos.map == curPt.map then
+						if t.kind == "pickup" or t.kind == "chainPickup" then
+							score = score - 25
+						elseif t.kind == "turnin" or t.kind == "chainTurnin" then
+							score = score - 10
+						end
 					end
 					if score < bestScore then
 						bestScore = score
@@ -865,13 +1077,13 @@ function Planner.Recompute(force)
 		orderedTasks[#orderedTasks + 1] = chosen
 		if chosen.pos then curPt = chosen.pos end
 
-		if chosen.kind == "pickup" then
+		if chosen.kind == "pickup" or chosen.kind == "chainPickup" then
 			pickupRemaining[chosen.questID] = 0
-		elseif chosen.kind == "buy" or chosen.kind == "objective" then
+		elseif chosen.kind == "buy" or chosen.kind == "objective" or chosen.kind == "chainBuy" or chosen.kind == "chainObjective" then
 			prereqRemaining[chosen.questID] = math.max(0, (prereqRemaining[chosen.questID] or 1) - 1)
-		elseif chosen.kind == "turnin" then
+		elseif chosen.kind == "turnin" or chosen.kind == "chainTurnin" then
 			pendingTurnin[chosen.questID] = nil
-			if includeChains and chosen.hasChain and curPt then
+			if chosen.kind == "turnin" and includeChains and chosen.hasChain and curPt then
 			-- Find travel time to next unlocked selected task for chain-efficiency comparison
 			local nextSelTravel = math.huge
 			local hasRemainingInZone = false
@@ -901,16 +1113,170 @@ function Planner.Recompute(force)
 			local followUps = FQRP.QuestAnalyzer.GetChainFollowUps(chosen.questID, 3, excludeInstances)
 			local chainPt = curPt
 			for _, cq in ipairs(followUps) do
-				local ok, cSteps, endPt, nextUsed = EvaluateChainFollowUp(chainPt, cq, nextSelTravel, teleports, usedTeleports, hasRemainingInZone, prepItemSet)
+				local ok, cSteps, endPt, nextUsed, deferToTasks = EvaluateChainFollowUp(chainPt, cq, nextSelTravel, teleports, usedTeleports, hasRemainingInZone, prepItemSet)
 				if not ok then break end
-				if nextUsed then usedTeleports = nextUsed end
 				chainCount = chainCount + 1
-				for _, cs in ipairs(cSteps) do
-					orderedTasks[#orderedTasks + 1] = cs
+				if deferToTasks then
+					local pCount = 0
+					local oCount = 0
+					for _, cs in ipairs(cSteps) do
+						cs.prereqQuestIDs = { chosen.questID }
+						if cs.kind == "chainPickup" then
+							pCount = pCount + 1
+						elseif cs.kind == "chainObjective" or cs.kind == "chainBuy" then
+							oCount = oCount + 1
+						elseif cs.kind == "chainTurnin" then
+							pendingTurnin[cq.questID] = true
+						end
+						tasks[#tasks + 1] = cs
+						remaining = remaining + 1
+					end
+					pickupRemaining[cq.questID] = pCount
+					prereqRemaining[cq.questID] = oCount
+					break
+				else
+					if nextUsed then usedTeleports = nextUsed end
+					for _, cs in ipairs(cSteps) do
+						cs.prereqQuestIDs = { chosen.questID }
+						orderedTasks[#orderedTasks + 1] = cs
+					end
+					chainPt = endPt
+					curPt = endPt
 				end
-				chainPt = endPt
-				curPt = endPt
 			end
+			end
+		end
+	end
+
+	-- Dependency-safe local relocate optimization within same-zone blocks to eliminate backtracking
+	if #orderedTasks - #prepTasks >= 3 and #orderedTasks <= 80 then
+		local function TaskRank(kind)
+			if kind == "pickup" or kind == "chainPickup" then return 1 end
+			if kind == "buy" or kind == "objective" or kind == "chainBuy" or kind == "chainObjective" or kind == "book" then return 2 end
+			if kind == "turnin" or kind == "chainTurnin" then return 3 end
+			return 0
+		end
+
+		local function MustPrecede(a, b)
+			if a.questID and b.questID and a.questID == b.questID then
+				if TaskRank(a.kind) < TaskRank(b.kind) then return true end
+			end
+			if b.prereqQuestIDs and a.questID and (a.kind == "turnin" or a.kind == "chainTurnin") then
+				for _, pid in ipairs(b.prereqQuestIDs) do
+					if pid == a.questID then return true end
+				end
+			end
+			local oList = overlapPickups[b]
+			if oList then
+				for _, p in ipairs(oList) do
+					if p == a then return true end
+				end
+			end
+			local aDef = a.questID and deferred[a.questID]
+			local bDef = b.questID and deferred[b.questID]
+			if (not aDef) and bDef then return true end
+			return false
+		end
+
+		local function SegTime(p1, p2)
+			if not (p1 and p2) then return 0 end
+			return FQRP.Travel.Time(p1, p2)
+		end
+
+		local minIdx = #prepTasks + 1
+		for _ = 1, 8 do
+			local improved = false
+			local n = #orderedTasks
+			for i = minIdx, n do
+				local ti = orderedTasks[i]
+				if ti.pos and ti.pos.map then
+					local mapID = ti.pos.map
+					local bestJ, bestDelta = nil, -2.0
+					local pPrevI = (i == 1) and startPt or orderedTasks[i - 1].pos
+					local pNextI = (i < n) and orderedTasks[i + 1].pos or nil
+
+					-- Try moving i earlier (j < i)
+					for j = i - 1, minIdx, -1 do
+						local tk = orderedTasks[j]
+						if not (tk.pos and tk.pos.map == mapID) then break end
+						if MustPrecede(tk, ti) then break end
+						local pPrevJ = (j == 1) and startPt or orderedTasks[j - 1].pos
+						local oldCost, newCost
+						if j == i - 1 then
+							oldCost = SegTime(pPrevJ, tk.pos) + SegTime(tk.pos, ti.pos) + SegTime(ti.pos, pNextI)
+							newCost = SegTime(pPrevJ, ti.pos) + SegTime(ti.pos, tk.pos) + SegTime(tk.pos, pNextI)
+						else
+							oldCost = SegTime(pPrevJ, tk.pos) + SegTime(pPrevI, ti.pos) + SegTime(ti.pos, pNextI)
+							newCost = SegTime(pPrevJ, ti.pos) + SegTime(ti.pos, tk.pos) + SegTime(pPrevI, pNextI)
+						end
+						local delta = newCost - oldCost
+						if delta < bestDelta then
+							bestDelta = delta
+							bestJ = j
+						end
+					end
+
+					-- Try moving i later (j > i)
+					for j = i + 1, n do
+						local tk = orderedTasks[j]
+						if not (tk.pos and tk.pos.map == mapID) then break end
+						if MustPrecede(ti, tk) then break end
+						local pNextJ = (j < n) and orderedTasks[j + 1].pos or nil
+						local oldCost, newCost
+						if j == i + 1 then
+							oldCost = SegTime(pPrevI, ti.pos) + SegTime(ti.pos, tk.pos) + SegTime(tk.pos, pNextJ)
+							newCost = SegTime(pPrevI, tk.pos) + SegTime(tk.pos, ti.pos) + SegTime(ti.pos, pNextJ)
+						else
+							oldCost = SegTime(pPrevI, ti.pos) + SegTime(ti.pos, pNextI) + SegTime(tk.pos, pNextJ)
+							newCost = SegTime(pPrevI, pNextI) + SegTime(tk.pos, ti.pos) + SegTime(ti.pos, pNextJ)
+						end
+						local delta = newCost - oldCost
+						if delta < bestDelta then
+							bestDelta = delta
+							bestJ = j
+						end
+					end
+
+					if bestJ then
+						table.remove(orderedTasks, i)
+						table.insert(orderedTasks, bestJ, ti)
+						improved = true
+						break
+					end
+				end
+			end
+			if not improved then break end
+		end
+	end
+
+	-- Post-ordering same-zone spawn refinement: now that each task's prev/next stops are known,
+	-- re-pick the spawn candidate that minimizes travel(prev -> spawn) + travel(spawn -> next).
+	for i = #prepTasks + 1, #orderedTasks do
+		local ti = orderedTasks[i]
+		if ti.kind == "objective" and ti.candidates and #ti.candidates > 1 and ti.map then
+			local prevPos = (i == 1) and startPt or orderedTasks[i - 1].pos
+			local nextPos = (i < #orderedTasks) and orderedTasks[i + 1].pos or nil
+			if prevPos or nextPos then
+				local bestC = nil
+				local bestCost = math.huge
+				for _, c in ipairs(ti.candidates) do
+					if c.pos and c.map == ti.map then
+						local cost = (prevPos and FQRP.Travel.Time(prevPos, c.pos) or 0)
+							+ (nextPos and FQRP.Travel.Time(c.pos, nextPos) or 0)
+						if cost < bestCost then
+							bestCost = cost
+							bestC = c
+						end
+					end
+				end
+				if bestC then
+					ti.map = bestC.map
+					ti.x = bestC.x
+					ti.y = bestC.y
+					ti.pos = bestC.pos
+					ti.zoneName = FQRP.MapName(bestC.map)
+					ti.npcName = bestC.npcName or bestC.label or ti.npcName
+				end
 			end
 		end
 	end

@@ -33,11 +33,43 @@ local function CreateBackdrop(f, bgAlpha)
 	f:SetBackdropBorderColor(0.35, 0.42, 0.55, 0.9)
 end
 
-local function BuildQuestRows(quests)
+local function BuildQuestRows(quests, isLogTab)
 	local rows = {}
 	local excl = FQRP.db and FQRP.db.excludeInstances
 	local qLower = searchQuery:lower():gsub("^%s+", ""):gsub("%s+$", "")
 	local playerPt = FQRP.Travel.PlayerPoint()
+	local shownIds = {}
+
+	if isLogTab and FQRP.charDB and FQRP.charDB.manualQuests and next(FQRP.charDB.manualQuests) and FQRP.QuestAnalyzer and FQRP.QuestAnalyzer.BuildQuestByID then
+		local logSet = {}
+		for _, q in ipairs(quests) do logSet[q.questID] = true end
+		local manualList = {}
+		for qid in pairs(FQRP.charDB.manualQuests) do
+			if not logSet[qid] then
+				local desc = FQRP.QuestAnalyzer.BuildQuestByID(qid)
+				if desc then
+					local matchesSearch = (qLower == "")
+						or desc.title:lower():find(qLower, 1, true)
+						or (desc.header and desc.header:lower():find(qLower, 1, true))
+					if matchesSearch then
+						manualList[#manualList + 1] = desc
+					end
+				end
+			end
+		end
+		if #manualList > 0 then
+			table.sort(manualList, function(a, b) return (a.title or "") < (b.title or "") end)
+			rows[#rows + 1] = { mode = "header", title = "Added Quests (Not in Log)" }
+			for _, mq in ipairs(manualList) do
+				shownIds[mq.questID] = true
+				rows[#rows + 1] = {
+					mode = "quest",
+					quest = mq,
+					estSecs = FQRP.RoutePlanner.EstimateQuestTime(mq, playerPt),
+				}
+			end
+		end
+	end
 
 	local lastHeader = nil
 	for _, q in ipairs(quests) do
@@ -47,6 +79,7 @@ local function BuildQuestRows(quests)
 			or (q.header and q.header:lower():find(qLower, 1, true))
 
 		if not hiddenByInstance and matchesSearch then
+			shownIds[q.questID] = true
 			if q.header ~= lastHeader then
 				lastHeader = q.header
 				rows[#rows + 1] = { mode = "header", title = q.header or "General" }
@@ -58,6 +91,33 @@ local function BuildQuestRows(quests)
 			}
 		end
 	end
+
+	if qLower ~= "" and FQRP.QuestAnalyzer and FQRP.QuestAnalyzer.SearchQuests then
+		local dbResults, status = FQRP.QuestAnalyzer.SearchQuests(qLower, 25)
+		if status == "no_questie" then
+			rows[#rows + 1] = { mode = "notice", title = "Questie is required to search quests outside your quest log." }
+		elseif status == "loading" then
+			rows[#rows + 1] = { mode = "notice", title = "Questie database is still loading..." }
+		elseif status == "ok" and dbResults and #dbResults > 0 then
+			local extra = {}
+			for _, r in ipairs(dbResults) do
+				if not shownIds[r.questID] then
+					extra[#extra + 1] = r
+				end
+			end
+			if #extra > 0 then
+				rows[#rows + 1] = { mode = "header", title = "Not in Quest Log (Click to Add)" }
+				for _, r in ipairs(extra) do
+					rows[#rows + 1] = {
+						mode = "quest",
+						quest = r,
+						estSecs = nil,
+					}
+				end
+			end
+		end
+	end
+
 	return rows
 end
 
@@ -74,6 +134,26 @@ local function BuildRouteRows(plan)
 		}
 	end
 	return rows
+end
+
+local function ClearSearch()
+	searchQuery = ""
+	scrollOffset = 0
+	if frame and frame.searchBox then
+		frame.searchBox:SetText("")
+		frame.searchBox:ClearFocus()
+		if frame.searchBox.placeholder then
+			frame.searchBox.placeholder:Show()
+		end
+	end
+	if frame and frame.searchClearBtn then
+		frame.searchClearBtn:Hide()
+	end
+end
+
+local function PauseActiveRoute()
+	if FQRP.charDB then FQRP.charDB.routeStarted = false end
+	if FQRP.RouteGuide and FQRP.RouteGuide.Hide then FQRP.RouteGuide.Hide() end
 end
 
 local function UpdateTabButtons()
@@ -100,13 +180,36 @@ local function EnsureRowFrame(i)
 	rf.bg = rf:CreateTexture(nil, "BACKGROUND")
 	rf.bg:SetAllPoints()
 
+	local function ToggleQuestRow(rfData, desiredState)
+		if not (rfData and rfData.mode == "quest" and rfData.quest) then return true end
+		local q = rfData.quest
+		local qid = q.questID
+		if desiredState and q.isDbResult then
+			local ok, info = FQRP.RoutePlanner.AddManualQuest(qid)
+			if not ok then
+				FQRP.Print("Could not add \"%s\": %s", q.title or ("Quest #" .. tostring(qid)), tostring(info or "unknown error"))
+				return false
+			end
+			PauseActiveRoute()
+			ClearSearch()
+			FQRP.ScheduleRecompute(0.01)
+			return true
+		end
+		PauseActiveRoute()
+		FQRP.RoutePlanner.SetSelected(qid, desiredState)
+		FQRP.ScheduleRecompute(0.01)
+		return true
+	end
+
 	rf.check = CreateFrame("CheckButton", nil, rf, "UICheckButtonTemplate")
 	rf.check:SetSize(22, 22)
 	rf.check:SetPoint("LEFT", rf, "LEFT", 6, 0)
 	rf.check:SetScript("OnClick", function(self)
 		if rf.data and rf.data.mode == "quest" then
-			FQRP.RoutePlanner.SetSelected(rf.data.quest.questID, self:GetChecked())
-			FQRP.ScheduleRecompute(0.01)
+			local ok = ToggleQuestRow(rf.data, self:GetChecked() and true or false)
+			if not ok then
+				self:SetChecked(false)
+			end
 		end
 	end)
 
@@ -130,8 +233,11 @@ local function EnsureRowFrame(i)
 	rf:SetScript("OnClick", function()
 		if rf.data and rf.data.mode == "quest" then
 			local qid = rf.data.quest.questID
-			FQRP.RoutePlanner.SetSelected(qid, not FQRP.RoutePlanner.IsSelected(qid))
-			FQRP.ScheduleRecompute(0.01)
+			local desired = not FQRP.RoutePlanner.IsSelected(qid)
+			local ok = ToggleQuestRow(rf.data, desired)
+			if not ok and rf.check then
+				rf.check:SetChecked(false)
+			end
 		end
 	end)
 
@@ -193,6 +299,16 @@ local function RenderRows()
 				rf.sub:SetText("")
 				rf.rightText:SetText("")
 				rf.badge:SetText("")
+			elseif data.mode == "notice" then
+				rf.check:Hide()
+				rf.bg:SetColorTexture(0.10, 0.11, 0.14, 0.55)
+				rf.title:ClearAllPoints()
+				rf.title:SetPoint("LEFT", rf, "LEFT", 10, 0)
+				rf.title:SetPoint("RIGHT", rf, "RIGHT", -10, 0)
+				rf.title:SetText("|cffaaaaaa" .. (data.title or "") .. "|r")
+				rf.sub:SetText("")
+				rf.rightText:SetText("")
+				rf.badge:SetText("")
 			elseif data.mode == "quest" then
 				local q = data.quest
 				local selected = FQRP.RoutePlanner.IsSelected(q.questID)
@@ -213,6 +329,23 @@ local function RenderRows()
 				if q.isComplete then
 					badge = "|cff33ff66Ready|r"
 					sub = q.turnIn and ("Turn in: " .. (q.turnIn.zoneName or "")) or "Ready to turn in"
+				elseif q.isManual then
+					badge = "|cff33ffaaAdded|r"
+					sub = q.starterName and ("Pick up: " .. q.starterName) or (q.header or "Added from Quest DB")
+				elseif q.isDbResult then
+					if q.isCompleted then
+						badge = "|cff888888Completed|r"
+						sub = (q.header or "Quest Database") .. " - Already completed"
+					elseif q.isAvailable then
+						badge = "|cff66ccffAvailable|r"
+						sub = (q.header or "Quest Database") .. " - Click to add to route"
+					elseif q.isDungeon or q.isRaid then
+						badge = "|cffcc66ff" .. (q.isRaid and "Raid" or "Dungeon") .. "|r"
+						sub = (q.header or "Quest Database") .. " - Click to add to route"
+					else
+						badge = "|cffaaaaaaNot in Log|r"
+						sub = (q.header or "Quest Database") .. " - Click to add to route"
+					end
 				elseif q.isAvailable then
 					badge = "|cff66ccffAvailable|r"
 					sub = q.starterName and ("Pick up: " .. q.starterName) or "Pick up from map"
@@ -346,10 +479,10 @@ function UI.Refresh()
 
 	UpdateTabButtons()
 	if activeTab == "quests" then
-		currentRows = BuildQuestRows(quests)
+		currentRows = BuildQuestRows(quests, true)
 	elseif activeTab == "avail" then
 		local avail = FQRP.QuestAnalyzer.ScanAvailableQuests and FQRP.QuestAnalyzer.ScanAvailableQuests() or {}
-		currentRows = BuildQuestRows(avail)
+		currentRows = BuildQuestRows(avail, false)
 	else
 		currentRows = BuildRouteRows(plan)
 	end
@@ -426,7 +559,7 @@ local function ToggleZoneMenu(anchor)
 			btn.text:SetText((isTarget and "|cff33ff66" or "|cffffffff") .. z.name .. "|r")
 			btn:SetScript("OnClick", function()
 				mf:Hide()
-				if FQRP.charDB then FQRP.charDB.routeStarted = false end
+				PauseActiveRoute()
 				FQRP.RoutePlanner.PlanForZone(z.mapID)
 				activeTab = "route"
 				scrollOffset = 0
@@ -521,7 +654,7 @@ local function ToggleDungeonMenu(anchor)
 		btn.text:SetText(lvlStr .. (isTarget and "|cff33ff66" or "|cffffffff") .. d.name .. "|r" .. fTag)
 		btn:SetScript("OnClick", function()
 			mf:Hide()
-			if FQRP.charDB then FQRP.charDB.routeStarted = false end
+			PauseActiveRoute()
 			FQRP.RoutePlanner.PlanForDungeon(d)
 			activeTab = "route"
 			scrollOffset = 0
@@ -640,6 +773,9 @@ local function CreatePlannerFrame()
 	tabQ:SetPoint("TOPLEFT", 14, -102)
 	tabQ:SetText("Quest Log")
 	tabQ:SetScript("OnClick", function()
+		if activeTab == "quests" and searchQuery ~= "" then
+			ClearSearch()
+		end
 		activeTab = "quests"
 		scrollOffset = 0
 		UI.Refresh()
@@ -683,18 +819,48 @@ local function CreatePlannerFrame()
 	search:SetSize(156, 20)
 	search:SetPoint("TOPLEFT", 18, -134)
 	search:SetAutoFocus(false)
-	search:SetScript("OnTextChanged", function(self)
+	local placeholder = search:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	placeholder:SetPoint("LEFT", search, "LEFT", 4, 0)
+	placeholder:SetText("|cff777777Search or add quest...|r")
+	search.placeholder = placeholder
+	local searchClearBtn = CreateFrame("Button", nil, search)
+	searchClearBtn:SetSize(16, 16)
+	searchClearBtn:SetPoint("RIGHT", search, "RIGHT", -4, 0)
+	searchClearBtn:SetNormalTexture("Interface\\FriendsFrame\\ClearBroadcastIcon")
+	searchClearBtn:SetAlpha(0.7)
+	searchClearBtn:SetScript("OnEnter", function(self) self:SetAlpha(1) end)
+	searchClearBtn:SetScript("OnLeave", function(self) self:SetAlpha(0.7) end)
+	searchClearBtn:SetScript("OnClick", function()
+		ClearSearch()
+		UI.Refresh()
+	end)
+	searchClearBtn:Hide()
+	f.searchClearBtn = searchClearBtn
+
+	search:SetScript("OnTextChanged", function(self, userInput)
 		searchQuery = self:GetText() or ""
+		if self.placeholder then
+			self.placeholder:SetShown(searchQuery == "")
+		end
+		if f.searchClearBtn then
+			f.searchClearBtn:SetShown(searchQuery ~= "")
+		end
+		if userInput and searchQuery ~= "" and activeTab == "route" then
+			activeTab = "quests"
+		end
 		scrollOffset = 0
 		UI.Refresh()
 	end)
+	search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
 	search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+	f.searchBox = search
 
 	local btnAll = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
 	btnAll:SetSize(44, 22)
 	btnAll:SetPoint("LEFT", search, "RIGHT", 6, 0)
 	btnAll:SetText("All")
 	btnAll:SetScript("OnClick", function()
+		PauseActiveRoute()
 		FQRP.RoutePlanner.SelectAll()
 		FQRP.ScheduleRecompute(0.01)
 	end)
@@ -704,6 +870,7 @@ local function CreatePlannerFrame()
 	btnNone:SetPoint("LEFT", btnAll, "RIGHT", 4, 0)
 	btnNone:SetText("None")
 	btnNone:SetScript("OnClick", function()
+		PauseActiveRoute()
 		FQRP.RoutePlanner.SelectNone()
 		FQRP.ScheduleRecompute(0.01)
 	end)
@@ -713,6 +880,7 @@ local function CreatePlannerFrame()
 	btnReady:SetPoint("LEFT", btnNone, "RIGHT", 4, 0)
 	btnReady:SetText("Ready / Vendor")
 	btnReady:SetScript("OnClick", function()
+		PauseActiveRoute()
 		FQRP.RoutePlanner.SelectReady()
 		FQRP.ScheduleRecompute(0.01)
 	end)
@@ -857,4 +1025,22 @@ function UI.Toggle()
 		f:Show()
 		UI.Refresh()
 	end
+end
+
+function UI.SearchForQuest(query)
+	local f = CreatePlannerFrame()
+	f:Show()
+	activeTab = "quests"
+	scrollOffset = 0
+	searchQuery = query or ""
+	if f.searchBox then
+		f.searchBox:SetText(searchQuery)
+		if f.searchBox.placeholder then
+			f.searchBox.placeholder:SetShown(searchQuery == "")
+		end
+	end
+	if f.searchClearBtn then
+		f.searchClearBtn:SetShown(searchQuery ~= "")
+	end
+	UI.Refresh()
 end

@@ -161,6 +161,7 @@ local DB_DEFAULTS = {
 
 local CHAR_DEFAULTS = {
 	selectedQuests = {},
+	deselectedQuests = {},
 	deferredQuests = {},
 	skippedOptionals = {},
 	expectedChainQuests = {},
@@ -168,6 +169,7 @@ local CHAR_DEFAULTS = {
 	knownRecipes = {},
 	targetZone = nil,
 	targetDungeon = nil,
+	manualQuests = {},
 	manualSteps = {},
 	route = {},
 	routeStarted = false,
@@ -269,6 +271,7 @@ end)
 
 -- Dynamic route updates when quest log or bags change
 local function OnQuestStateChanged()
+	if Questie and not Questie.started then return end
 	if FQRP.QuestAnalyzer and FQRP.QuestAnalyzer.ClearCache then
 		FQRP.QuestAnalyzer.ClearCache()
 	end
@@ -304,6 +307,8 @@ SlashCmdList["FOREVERQUESTROUTE"] = function(msg)
 	elseif cmd == "reset" then
 		if FQRP.charDB then
 			FQRP.charDB.selectedQuests = {}
+			FQRP.charDB.deselectedQuests = {}
+			FQRP.charDB.manualQuests = {}
 			FQRP.charDB.manualSteps = {}
 			FQRP.charDB.route = {}
 			FQRP.charDB.routeStarted = false
@@ -338,6 +343,45 @@ SlashCmdList["FOREVERQUESTROUTE"] = function(msg)
 		end
 	elseif cmd == "select" or cmd == "quests" then
 		if FQRP.PlannerWindow then FQRP.PlannerWindow.Toggle() end
+	elseif cmd == "add" then
+		local arg = (msg or ""):match("^%s*%S+%s+(.-)%s*$") or ""
+		if arg == "" then
+			FQRP.Print("Usage: /fqrp add <quest name>")
+			return
+		end
+		if not (FQRP.QuestAnalyzer and FQRP.QuestAnalyzer.SearchQuests) then
+			FQRP.Print("Quest search is not available.")
+			return
+		end
+		local results, status = FQRP.QuestAnalyzer.SearchQuests(arg, 10)
+		if status == "no_questie" then
+			FQRP.Print("Questie is required to search quests outside your quest log.")
+		elseif status == "loading" then
+			FQRP.Print("Questie database is still loading. Try again in a moment.")
+		elseif status == "short" then
+			FQRP.Print("Please type at least 2 characters or a quest ID.")
+		elseif not results or #results == 0 then
+			FQRP.Print("No quests found matching \"%s\".", arg)
+		elseif #results == 1 or (results[1].title and results[1].title:lower() == arg:lower()) then
+			local hit = results[1]
+			local ok, info = FQRP.RoutePlanner.AddManualQuest(hit.questID)
+			if ok then
+				FQRP.ScheduleRecompute(0.01)
+				FQRP.Print("Added \"%s\" to route.", hit.title or ("Quest #" .. tostring(hit.questID)))
+			else
+				FQRP.Print("Could not add \"%s\": %s", hit.title or ("Quest #" .. tostring(hit.questID)), tostring(info or "unknown error"))
+			end
+		else
+			FQRP.Print("Multiple quests match \"%s\":", arg)
+			for i = 1, math.min(3, #results) do
+				local r = results[i]
+				local lvlStr = (r.level and r.level > 0) and ("[" .. r.level .. "] ") or ""
+				FQRP.Print("  %d. %s%s (%s)", i, lvlStr, r.title or ("Quest #" .. tostring(r.questID)), r.header or "Quest Database")
+			end
+			if FQRP.PlannerWindow and FQRP.PlannerWindow.SearchForQuest then
+				FQRP.PlannerWindow.SearchForQuest(arg)
+			end
+		end
 	elseif cmd == "diag" then
 		local td = FQRP.charDB and FQRP.charDB.targetDungeon or "16842"
 		local dObj = FQRP.Data and FQRP.Data.GetDungeonByAreaId and FQRP.Data.GetDungeonByAreaId(td)
