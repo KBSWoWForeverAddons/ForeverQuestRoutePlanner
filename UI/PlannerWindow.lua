@@ -119,6 +119,31 @@ local function BuildQuestRows(quests, isLogTab)
 		end
 	end
 
+	if qLower ~= "" and QRP.Data and QRP.Data.LibraryBooks then
+		local bookMatches = {}
+		for _, book in ipairs(QRP.Data.LibraryBooks) do
+			local matched = (tostring(book.id) == qLower)
+				or (book.name and book.name:lower():find(qLower, 1, true) ~= nil)
+			if not matched and book.aliases then
+				for _, alias in ipairs(book.aliases) do
+					if alias:lower():find(qLower, 1, true) then
+						matched = true
+						break
+					end
+				end
+			end
+			if matched then
+				bookMatches[#bookMatches + 1] = book
+			end
+		end
+		if #bookMatches > 0 then
+			rows[#rows + 1] = { mode = "header", title = "Library Books (Click to Add)" }
+			for _, book in ipairs(bookMatches) do
+				rows[#rows + 1] = { mode = "book", book = book }
+			end
+		end
+	end
+
 	return rows
 end
 
@@ -200,12 +225,42 @@ local function EnsureRowFrame(i)
 		return true
 	end
 
+	local function ToggleBookRow(rfData, desiredState)
+		if not (rfData and rfData.mode == "book" and rfData.book) then return true end
+		local book = rfData.book
+		if desiredState then
+			local ok, info = QRP.RoutePlanner.AddManualBook(book.id)
+			if not ok then
+				QRP.Print("Could not add \"%s\": %s", book.name or ("Book #" .. tostring(book.id)), tostring(info or "unknown error"))
+				return false
+			end
+			PauseActiveRoute()
+			ClearSearch()
+			QRP.ScheduleRecompute(0.01)
+			return true
+		end
+		if QRP.charDB and QRP.charDB.manualBooks then
+			QRP.charDB.manualBooks[book.id] = nil
+		end
+		if QRP.RoutePlanner and QRP.RoutePlanner.InvalidateCache then
+			QRP.RoutePlanner.InvalidateCache()
+		end
+		PauseActiveRoute()
+		QRP.ScheduleRecompute(0.01)
+		return true
+	end
+
 	rf.check = CreateFrame("CheckButton", nil, rf, "UICheckButtonTemplate")
 	rf.check:SetSize(22, 22)
 	rf.check:SetPoint("LEFT", rf, "LEFT", 6, 0)
 	rf.check:SetScript("OnClick", function(self)
 		if rf.data and rf.data.mode == "quest" then
 			local ok = ToggleQuestRow(rf.data, self:GetChecked() and true or false)
+			if not ok then
+				self:SetChecked(false)
+			end
+		elseif rf.data and rf.data.mode == "book" then
+			local ok = ToggleBookRow(rf.data, self:GetChecked() and true or false)
 			if not ok then
 				self:SetChecked(false)
 			end
@@ -236,6 +291,13 @@ local function EnsureRowFrame(i)
 			local qid = rf.data.quest.questID
 			local desired = not QRP.RoutePlanner.IsSelected(qid)
 			local ok = ToggleQuestRow(rf.data, desired)
+			if not ok and rf.check then
+				rf.check:SetChecked(false)
+			end
+		elseif rf.data and rf.data.mode == "book" then
+			local bid = rf.data.book.id
+			local selected = QRP.charDB and QRP.charDB.manualBooks and QRP.charDB.manualBooks[bid] == true
+			local ok = ToggleBookRow(rf.data, not selected)
 			if not ok and rf.check then
 				rf.check:SetChecked(false)
 			end
@@ -385,6 +447,41 @@ local function RenderRows()
 				rf.sub:SetText("|cffbbbbbb" .. sub .. "|r")
 				rf.badge:SetText(badge)
 				rf.rightText:SetText(data.estSecs and ("~" .. QRP.FormatTime(data.estSecs)) or "--")
+				local titleH = rf.title:GetStringHeight() or 12
+				local subH = (subText ~= "") and (rf.sub:GetStringHeight() or 10) or 0
+				rowH = math.max(ROW_H, math.ceil(titleH + subH + 14))
+			elseif data.mode == "book" then
+				local book = data.book
+				local selected = QRP.charDB and QRP.charDB.manualBooks and QRP.charDB.manualBooks[book.id] == true
+				local collected = QRP.LibraryBooks and QRP.LibraryBooks.IsBookCollectedOrTurnedIn and QRP.LibraryBooks.IsBookCollectedOrTurnedIn(book)
+				rf.check:Show()
+				rf.check:SetChecked(selected and true or false)
+				rf.bg:SetColorTexture(selected and 0.10 or 0.08, selected and 0.22 or 0.09, selected and 0.16 or 0.12, 0.75)
+				rf.title:ClearAllPoints()
+				rf.title:SetPoint("TOPLEFT", rf, "TOPLEFT", 34, -5)
+				rf.title:SetPoint("TOPRIGHT", rf, "TOPRIGHT", -155, -5)
+				rf.title:SetWidth(math.max(80, rowW - 189))
+				rf.sub:ClearAllPoints()
+				rf.sub:SetPoint("TOPLEFT", rf.title, "BOTTOMLEFT", 0, -2)
+				rf.sub:SetPoint("RIGHT", rf, "RIGHT", -155, 0)
+
+				rf.title:SetText("|cffe099ff[Book]|r " .. (book.name or ("Book #" .. tostring(book.id))))
+				local zone = book.zone or QRP.MapName(book.mapID)
+				local badge, sub
+				if selected then
+					badge = "|cff33ffaaAdded|r"
+					sub = zone .. " - In route"
+				elseif collected then
+					badge = "|cff888888Collected|r"
+					sub = zone .. " - Already collected"
+				else
+					badge = "|cffe099ffBook|r"
+					sub = zone .. " - Click to add to route"
+				end
+				subText = sub
+				rf.sub:SetText("|cffbbbbbb" .. sub .. "|r")
+				rf.badge:SetText(badge)
+				rf.rightText:SetText("--")
 				local titleH = rf.title:GetStringHeight() or 12
 				local subH = (subText ~= "") and (rf.sub:GetStringHeight() or 10) or 0
 				rowH = math.max(ROW_H, math.ceil(titleH + subH + 14))
@@ -973,7 +1070,7 @@ local function CreatePlannerFrame()
 	search:SetAutoFocus(false)
 	local placeholder = search:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	placeholder:SetPoint("LEFT", search, "LEFT", 4, 0)
-	placeholder:SetText("|cff777777Search or add quest...|r")
+	placeholder:SetText("|cff777777Search quest or book...|r")
 	search.placeholder = placeholder
 	local searchClearBtn = CreateFrame("Button", nil, search)
 	searchClearBtn:SetSize(16, 16)

@@ -67,6 +67,64 @@ function Planner.AddManualQuest(questID)
 	return true, desc.title
 end
 
+function Planner.AddManualBook(bookID)
+	if not (QRP.charDB and type(bookID) == "number") then
+		return false, "Invalid book ID."
+	end
+	local b = QRP.LibraryBooks and QRP.LibraryBooks.GetBookByID and QRP.LibraryBooks.GetBookByID(bookID)
+	if not b then
+		return false, "No location data found for this book."
+	end
+	if not QRP.freshPreview and QRP.LibraryBooks.IsBookCollectedOrTurnedIn and QRP.LibraryBooks.IsBookCollectedOrTurnedIn(b.book) then
+		return false, "You have already collected or turned in this book."
+	end
+	QRP.charDB.manualBooks = QRP.charDB.manualBooks or {}
+	QRP.charDB.manualBooks[bookID] = true
+	local bookKey = "book:" .. tostring(bookID)
+	if QRP.charDB.skippedOptionals then QRP.charDB.skippedOptionals[bookKey] = nil end
+	if QRP.charDB.manualSteps then QRP.charDB.manualSteps[bookKey] = nil end
+	planDirty = true
+	Planner.Recompute(true)
+	if QRP.RefreshUI then QRP.RefreshUI() end
+	return true, b.name
+end
+
+function Planner.PlanForBook(bookID)
+	if not (QRP.charDB and type(bookID) == "number") then
+		return false, "Invalid book ID."
+	end
+	local b = QRP.LibraryBooks and QRP.LibraryBooks.GetBookByID and QRP.LibraryBooks.GetBookByID(bookID)
+	if not b then
+		return false, "No location data found for this book."
+	end
+	if not QRP.freshPreview and QRP.LibraryBooks.IsBookCollectedOrTurnedIn and QRP.LibraryBooks.IsBookCollectedOrTurnedIn(b.book) then
+		return false, "You have already collected or turned in this book."
+	end
+
+	QRP.charDB.selectedQuests = QRP.charDB.selectedQuests or {}
+	wipe(QRP.charDB.selectedQuests)
+	if QRP.charDB.deselectedQuests then wipe(QRP.charDB.deselectedQuests) end
+	if QRP.charDB.deferredQuests then wipe(QRP.charDB.deferredQuests) end
+	if QRP.charDB.skippedOptionals then wipe(QRP.charDB.skippedOptionals) end
+	if QRP.charDB.expectedChainQuests then wipe(QRP.charDB.expectedChainQuests) end
+	if QRP.charDB.manualQuests then wipe(QRP.charDB.manualQuests) end
+	QRP.charDB.manualBooks = QRP.charDB.manualBooks or {}
+	wipe(QRP.charDB.manualBooks)
+	if QRP.charDB.manualSteps then wipe(QRP.charDB.manualSteps) end
+	QRP.charDB.targetZone = nil
+	QRP.charDB.targetDungeon = nil
+
+	QRP.charDB.manualBooks[bookID] = true
+	planDirty = true
+	local plan = Planner.Recompute(true)
+	QRP.charDB.routeStarted = true
+	if QRP.RouteGuide and QRP.RouteGuide.Show then
+		QRP.RouteGuide.Show()
+	end
+	if QRP.RefreshUI then QRP.RefreshUI() end
+	return true, b.name, plan
+end
+
 function Planner.SelectAll(quests)
 	if not QRP.charDB then return end
 	QRP.charDB.selectedQuests = QRP.charDB.selectedQuests or {}
@@ -87,6 +145,7 @@ function Planner.SelectNone()
 	if QRP.charDB.deferredQuests then wipe(QRP.charDB.deferredQuests) end
 	if QRP.charDB.skippedOptionals then wipe(QRP.charDB.skippedOptionals) end
 	if QRP.charDB.manualQuests then wipe(QRP.charDB.manualQuests) end
+	if QRP.charDB.manualBooks then wipe(QRP.charDB.manualBooks) end
 	QRP.charDB.targetZone = nil
 	QRP.charDB.targetDungeon = nil
 	QRP.charDB.routeStarted = false
@@ -167,6 +226,7 @@ function Planner.PlanForZone(mapID)
 	if QRP.charDB.deferredQuests then wipe(QRP.charDB.deferredQuests) end
 	if QRP.charDB.skippedOptionals then wipe(QRP.charDB.skippedOptionals) end
 	if QRP.charDB.manualQuests then wipe(QRP.charDB.manualQuests) end
+	if QRP.charDB.manualBooks then wipe(QRP.charDB.manualBooks) end
 	if QRP.charDB.manualSteps then wipe(QRP.charDB.manualSteps) end
 	QRP.charDB.targetZone = mapID
 	QRP.charDB.targetDungeon = nil
@@ -216,6 +276,7 @@ function Planner.PlanForDungeon(dungeon)
 	if QRP.charDB.deferredQuests then wipe(QRP.charDB.deferredQuests) end
 	if QRP.charDB.skippedOptionals then wipe(QRP.charDB.skippedOptionals) end
 	if QRP.charDB.manualQuests then wipe(QRP.charDB.manualQuests) end
+	if QRP.charDB.manualBooks then wipe(QRP.charDB.manualBooks) end
 	if QRP.charDB.manualSteps then wipe(QRP.charDB.manualSteps) end
 	QRP.charDB.targetZone = nil
 	QRP.charDB.targetDungeon = dungeon.key or dungeon.areaId
@@ -791,13 +852,47 @@ function Planner.Recompute(force)
 	for _, q in ipairs(quests) do AddQuestTasks(q) end
 	for _, q in ipairs(availQuests) do AddQuestTasks(q) end
 
-	-- Add missing Library Books in the zones the player is already questing in
+	-- Add manually targeted Library Books (even when no quests are selected or includeBooks is off)
+	-- and missing Library Books in the zones the player is already questing in.
 	local bookCount = 0
+	local seenBooks = {}
 	local skippedOpt = (QRP.charDB and QRP.charDB.skippedOptionals) or {}
+	if QRP.charDB and QRP.charDB.manualBooks and next(QRP.charDB.manualBooks) then
+		local toClearBooks = {}
+		for bookID in pairs(QRP.charDB.manualBooks) do
+			local b = QRP.LibraryBooks and QRP.LibraryBooks.GetBookByID and QRP.LibraryBooks.GetBookByID(bookID)
+			local collected = b and (not QRP.freshPreview) and QRP.LibraryBooks.IsBookCollectedOrTurnedIn and QRP.LibraryBooks.IsBookCollectedOrTurnedIn(b.book)
+			if not b or collected or skippedOpt["book:" .. tostring(bookID)] then
+				toClearBooks[#toClearBooks + 1] = bookID
+			else
+				seenBooks[b.id] = true
+				bookCount = bookCount + 1
+				if b.map then activeZones[b.map] = true end
+				tasks[#tasks + 1] = {
+					kind = "book",
+					bookID = b.id,
+					bookRef = b.book,
+					title = b.name,
+					map = b.map,
+					x = b.x,
+					y = b.y,
+					pos = b.pos,
+					zoneName = b.zoneName,
+					tip = b.tip,
+					workSecs = 15,
+					done = false,
+				}
+			end
+		end
+		for _, bookID in ipairs(toClearBooks) do
+			QRP.charDB.manualBooks[bookID] = nil
+		end
+	end
 	if includeBooks and selectedCount > 0 and QRP.LibraryBooks and QRP.LibraryBooks.MissingInZones then
 		local bookZones = targetZone and { [targetZone] = true } or activeZones
 		for _, b in ipairs(QRP.LibraryBooks.MissingInZones(bookZones)) do
-			if not skippedOpt["book:" .. tostring(b.id)] then
+			if not seenBooks[b.id] and not skippedOpt["book:" .. tostring(b.id)] then
+				seenBooks[b.id] = true
 				bookCount = bookCount + 1
 				tasks[#tasks + 1] = {
 					kind = "book",
@@ -1273,7 +1368,8 @@ function Planner.Recompute(force)
 				if ti.pos and ti.pos.map then
 					local mapID = ti.pos.map
 					local bestJ, bestDelta = nil, -2.0
-					local pPrevI = (i == 1) and startPt or orderedTasks[i - 1].pos
+					local pPrevI
+					if i == 1 then pPrevI = startPt else pPrevI = orderedTasks[i - 1].pos end
 					local pNextI = (i < n) and orderedTasks[i + 1].pos or nil
 
 					-- Try moving i earlier (j < i)
@@ -1281,7 +1377,8 @@ function Planner.Recompute(force)
 						local tk = orderedTasks[j]
 						if not (tk.pos and tk.pos.map == mapID) then break end
 						if MustPrecede(tk, ti) then break end
-						local pPrevJ = (j == 1) and startPt or orderedTasks[j - 1].pos
+						local pPrevJ
+						if j == 1 then pPrevJ = startPt else pPrevJ = orderedTasks[j - 1].pos end
 						local oldCost, newCost
 						if j == i - 1 then
 							oldCost = SegTime(pPrevJ, tk.pos) + SegTime(tk.pos, ti.pos) + SegTime(ti.pos, pNextI)
@@ -1335,7 +1432,8 @@ function Planner.Recompute(force)
 	for i = #prepTasks + 1, #orderedTasks do
 		local ti = orderedTasks[i]
 		if ti.kind == "objective" and ti.candidates and #ti.candidates > 1 and ti.map then
-			local prevPos = (i == 1) and startPt or orderedTasks[i - 1].pos
+			local prevPos
+			if i == 1 then prevPos = startPt else prevPos = orderedTasks[i - 1].pos end
 			local nextPos = (i < #orderedTasks) and orderedTasks[i + 1].pos or nil
 			if prevPos or nextPos then
 				local bestC = nil
@@ -1416,7 +1514,8 @@ function Planner.Recompute(force)
 			local bestPos, bestNewTime = nil, baseTime
 			local bestNearbyPos, bestDetour = nil, 241
 			for ins = 1, #orderedTasks + 1 do
-				local prevPt = (ins == 1) and startPt or orderedTasks[ins - 1].pos
+				local prevPt
+				if ins == 1 then prevPt = startPt else prevPt = orderedTasks[ins - 1].pos end
 				if prevPt and prevPt.inst == fp.pos.inst then
 					local nextTk = orderedTasks[ins]
 					local toFp = QRP.Travel.Time(prevPt, fp.pos)

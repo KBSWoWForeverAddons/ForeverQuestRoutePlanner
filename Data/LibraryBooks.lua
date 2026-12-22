@@ -658,7 +658,9 @@ local function NormalizeName(str)
 	return str:lower():gsub("[%p%c]", " "):gsub("%s+", " "):gsub("^%s*(.-)%s*$", "%1")
 end
 
+local booksByID = {}
 for _, book in ipairs(QRP.Data.LibraryBooks) do
+	booksByID[book.id] = book
 	book._matchers = { NormalizeName(book.name) }
 	if book.aliases then
 		for _, alias in ipairs(book.aliases) do
@@ -719,6 +721,27 @@ function LB.IsBookCollectedOrTurnedIn(book, inBags, inBank)
 	end
 	if inBank and inBank[book.id] then return true end
 	return false
+end
+
+function LB.GetBookByID(bookID)
+	if type(bookID) ~= "number" then return nil end
+	local book = booksByID[bookID]
+	if not (book and book.mapID) then return nil end
+	local bx = (book.x or 0) * 100
+	local by = (book.y or 0) * 100
+	local pos = QRP.Travel and QRP.Travel.Point and QRP.Travel.Point(book.mapID, bx, by)
+	if not pos then return nil end
+	return {
+		book = book,
+		id = book.id,
+		name = book.name,
+		map = book.mapID,
+		x = bx,
+		y = by,
+		pos = pos,
+		zoneName = book.zone or QRP.MapName(book.mapID),
+		tip = book.tip,
+	}
 end
 
 function LB.MissingInZones(zoneSet)

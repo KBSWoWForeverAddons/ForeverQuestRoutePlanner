@@ -307,6 +307,9 @@ local function CreateGuideFrame()
 			if s.kind == "book" and s.bookID then
 				QRP.charDB.skippedOptionals = QRP.charDB.skippedOptionals or {}
 				QRP.charDB.skippedOptionals["book:" .. tostring(s.bookID)] = true
+				if QRP.charDB.manualBooks then
+					QRP.charDB.manualBooks[s.bookID] = nil
+				end
 				QRP.Print("Skipped book: %s", s.title or "")
 			elseif s.kind == "flightPickup" and s.fpID then
 				QRP.charDB.skippedOptionals = QRP.charDB.skippedOptionals or {}
