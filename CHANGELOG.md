@@ -1,5 +1,14 @@
 # Changelog
 
+## [v1.5.0] - 2026-12-21
+
+### Added
+- **Direct Library Book routing**: Route directly to one or more Library Books even with no quests selected, with public API methods `PlanForBook(bookID)` (clears the current plan, computes the optimal route, and starts the Route Guide) and `AddManualBook(bookID)` (adds a book to the current route for batching or combining with quests).
+- **Search & add Library Books**: Search for Library Books by name, alias, or ID directly in the Planner window search box and click any match to add it to your route.
+
+### Fixed
+- **Nil player position guard**: Fixed a Lua error during route optimization and flight-point insertion when the player's starting position is temporarily unavailable.
+
 ## [v1.4.0] - 2026-12-21
 
 ### Added
