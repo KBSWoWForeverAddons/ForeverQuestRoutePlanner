@@ -751,6 +751,7 @@ function Planner.Recompute(force)
 	local function AddQuestTasks(q)
 		local optChain = optionalChainQuests[q.questID]
 		if not ((Planner.IsSelected(q.questID) or optChain) and not IsExcludedInstance(q) and q.turnIn and q.turnIn.pos) then return end
+		if q.isCompletedByPlayer and not QRP.freshPreview then return end
 		local optTip = optChain and string.format("Unlocks '%s' in %s", optChain.title, optChain.zoneName) or nil
 		if includeChains and q.nextQuestInChain and q.nextQuestInChain > 0 and QRP.charDB and QRP.charDB.expectedChainQuests then
 			local nextIsInstance = excludeInstances and QRP.QuestAnalyzer and QRP.QuestAnalyzer.IsInstanceQuest
@@ -1251,7 +1252,9 @@ function Planner.Recompute(force)
 		end
 
 		orderedTasks[#orderedTasks + 1] = chosen
-		if chosen.pos then curPt = chosen.pos end
+		if chosen.pos and not (chosen.isCompletedByPlayer or chosen.isOptionalLong or chosen.isOtherFaction) then
+			curPt = chosen.pos
+		end
 
 		if chosen.kind == "pickup" or chosen.kind == "chainPickup" then
 			pickupRemaining[chosen.questID] = 0
@@ -1620,7 +1623,8 @@ function Planner.Recompute(force)
 	QRP.Travel.SetTempKnownFlights(nil)
 
 	for _, task in ipairs(orderedTasks) do
-		if navPt and task.pos and not viewingOtherFactionDungeon and not task.isOtherFaction then
+		local isSkippableRef = task.isCompletedByPlayer or task.isOptionalLong or task.isOtherFaction
+		if navPt and task.pos and not viewingOtherFactionDungeon and not isSkippableRef then
 			local legTime, tp = BestLegTime(navPt, task.pos, teleports, expandUsed)
 			if tp then
 				if (tp.cd or 0) > 0 and tp.key then expandUsed[tp.key] = true end
@@ -1720,7 +1724,7 @@ function Planner.Recompute(force)
 			isOptionalChain = task.isOptionalChain,
 			isOtherFaction = task.isOtherFaction,
 		}
-		if task.pos then navPt = task.pos end
+		if task.pos and not isSkippableRef then navPt = task.pos end
 	end
 
 	QRP.Travel.SetTempKnownFlights(nil)

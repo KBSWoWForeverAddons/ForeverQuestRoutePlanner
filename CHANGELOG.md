@@ -1,5 +1,11 @@
 # Changelog
 
+## [v1.5.1] - 2026-12-23
+
+### Fixed
+- **Completed `[Done]` steps no longer detour your route**: With **Fresh Preview** unchecked, already-completed quests are now skipped from route tasks so they no longer generate unnecessary travel steps or shift the planner's route starting point (e.g., routing Ironforge → Wetlands → Theramore instead of detouring through Stranglethorn Vale and Booty Bay). Check **Fresh Preview** to see all steps as a fresh character.
+- **No travel legs for reference steps**: Optional and opposite-faction reference tasks no longer emit travel steps or advance the planner's simulated position.
+
 ## [v1.5.0] - 2026-12-21
 
 ### Added
